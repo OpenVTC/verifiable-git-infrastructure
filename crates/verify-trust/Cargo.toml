@@ -35,6 +35,9 @@ vgi-core = { workspace = true }
 trql-client = { workspace = true }
 # `TrustTask`, for the mediator transports' `TrqlTransport` impls.
 trust-tasks-rs = { workspace = true }
+# trql-client's `TrustTask`, for the `TrqlTransport` impls (see the workspace
+# manifest's `trust-tasks-trql` note).
+trust-tasks-trql = { workspace = true }
 async-trait = { workspace = true }
 uuid = { workspace = true }
 base64 = { workspace = true }
