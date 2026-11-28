@@ -459,7 +459,7 @@ mod tests {
             Some(items),
         )
         .unwrap();
-        assert_eq!(p.drift.len(), 2);
+        assert_eq!(p.drift.as_ref().map_or(0, Vec::len), 2);
         assert!(!check_enforced(&[ProtectionGap::Missing]));
         assert!(check_enforced(&[ProtectionGap::ForcePushAllowed]));
     }
