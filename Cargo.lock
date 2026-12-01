@@ -2318,7 +2318,7 @@ dependencies = [
 
 [[package]]
 name = "did-git-sign"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -7147,7 +7147,7 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "verify-trust"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "affinidi-did-resolver-cache-sdk",
  "affinidi-messaging-test-mediator",
@@ -7190,7 +7190,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vgi-bridge"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "affinidi-data-integrity",
  "affinidi-messaging-core",
@@ -7242,7 +7242,7 @@ dependencies = [
 
 [[package]]
 name = "vgi-cli"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -7262,7 +7262,7 @@ dependencies = [
 
 [[package]]
 name = "vgi-core"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "affinidi-did-common",
  "anyhow",
@@ -7277,7 +7277,7 @@ dependencies = [
 
 [[package]]
 name = "vgi-forge"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "async-trait",
  "http",
@@ -7289,7 +7289,7 @@ dependencies = [
 
 [[package]]
 name = "vgi-forge-forgejo"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -7309,7 +7309,7 @@ dependencies = [
 
 [[package]]
 name = "vgi-forge-github"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -7335,9 +7335,9 @@ checksum = "5c3082ca00d5a5ef149bb8b555a72ae84c9c59f7250f013ac822ac2e49b19c64"
 
 [[package]]
 name = "vta-sdk"
-version = "0.97.0"
+version = "0.98.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce5547f890c5516c6b6e85ef31044cf965ec7ff6f71cce1e7cdd2a7929093325"
+checksum = "33a40a91fffb90dd0520dbb2c40ec7aaa4eb956f6c028adcf7719f0f6504f010"
 dependencies = [
  "affinidi-crypto",
  "affinidi-data-integrity",
@@ -7404,12 +7404,13 @@ dependencies = [
 
 [[package]]
 name = "vti-specs"
-version = "0.20.0"
+version = "0.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d904a6f4f7add1271e63933cdb034fa2ccbf21595c6e00f561eb18077b1cee85"
+checksum = "4f8e4f1bec00e9f1862ce52f6c077a5f5ac2f095a04d17a13822e9533efa7c6d"
 dependencies = [
  "trust-tasks-rs 0.43.0",
  "vti-specs-core",
+ "vti-specs-hcp",
  "vti-specs-rooms",
  "vti-specs-vta",
  "vti-specs-vtc",
@@ -7427,6 +7428,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vti-specs-hcp"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e4204285fec29d5f93d80a86aa570aaf13b8e5008dd6aae2660d259dee2908b3"
+dependencies = [
+ "trust-tasks-build 0.3.0",
+ "trust-tasks-rs 0.43.0",
+]
+
+[[package]]
 name = "vti-specs-rooms"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7438,9 +7449,9 @@ dependencies = [
 
 [[package]]
 name = "vti-specs-vta"
-version = "0.14.0"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f9e1ea351a45c35a4bbc8244a339b6dd637197247d6129490f0919d7098bbaa"
+checksum = "440bb72a3c75401c76ecf8e4f182002c172b7850b7aa812f7688ff9ddb402ee5"
 dependencies = [
  "trust-tasks-build 0.3.0",
  "trust-tasks-rs 0.43.0",
@@ -7448,9 +7459,9 @@ dependencies = [
 
 [[package]]
 name = "vti-specs-vtc"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "655d9c61cb19d15d486b01fba9bcccd2029d114e211aa14f001f7578fc951bb7"
+checksum = "e34acf9ac09db66db490d00810ac5ad59db9e67667b5abdc91a168d8fcadfd63"
 dependencies = [
  "trust-tasks-build 0.3.0",
  "trust-tasks-rs 0.43.0",
