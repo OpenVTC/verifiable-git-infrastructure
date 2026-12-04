@@ -143,4 +143,4 @@ vta-sdk = { workspace = true, features = ["test-loopback"] }
 # A fixed verification-method resolver for the key-rotation test (a
 # did:webvh resolved without the network). Already in the graph through
 # trust-tasks-proof.
-affinidi-data-integrity = "0.9.2"
+affinidi-data-integrity = "0.10"
