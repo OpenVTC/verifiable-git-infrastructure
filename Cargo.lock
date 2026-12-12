@@ -437,7 +437,7 @@ dependencies = [
  "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
- "trust-tasks-build 0.3.1",
+ "trust-tasks-build 0.3.2",
  "trust-tasks-proof",
  "trust-tasks-rs 0.44.7",
  "url",
@@ -548,7 +548,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.30.0",
  "tracing",
- "trust-tasks-build 0.3.1",
+ "trust-tasks-build 0.3.2",
  "trust-tasks-proof",
  "trust-tasks-rs 0.44.7",
  "uuid",
@@ -2112,7 +2112,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c54e03a951783e8b327515db3f2a2fd0e3bed362a96b066f341ce66ed49b4ead"
 dependencies = [
  "data-encoding",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -6784,9 +6784,9 @@ dependencies = [
 
 [[package]]
 name = "trust-tasks-build"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1345298413622d75383412dc4d017a0a4a6c51ebad72f9f0676edb7ad382570c"
+checksum = "0b164ec06bc08b6e4d79b8fd5f4edef8f3a14b29ab5cdbc0d0d9e83989bbde6e"
 dependencies = [
  "anyhow",
  "heck",
@@ -7197,7 +7197,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "trql-client",
- "trust-tasks-build 0.3.1",
+ "trust-tasks-build 0.3.2",
  "trust-tasks-proof",
  "trust-tasks-rs 0.44.7",
  "url",
@@ -7395,7 +7395,7 @@ version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c891a551569b51152292b4d79451dfde90cf2e10a1aa829526727ea0f65c31d"
 dependencies = [
- "trust-tasks-build 0.3.1",
+ "trust-tasks-build 0.3.2",
  "trust-tasks-rs 0.44.7",
 ]
 
@@ -7405,7 +7405,7 @@ version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "865c4529fabc771e9d13e23f88a99b5129e77e4f3b36eda85af50ebc16ba2309"
 dependencies = [
- "trust-tasks-build 0.3.1",
+ "trust-tasks-build 0.3.2",
  "trust-tasks-rs 0.44.7",
 ]
 
@@ -7415,7 +7415,7 @@ version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a3e42c65ccffa95bdf6de1221fdf5372731c92516dfe281dbb58f25ba7949d23"
 dependencies = [
- "trust-tasks-build 0.3.1",
+ "trust-tasks-build 0.3.2",
  "trust-tasks-rs 0.44.7",
 ]
 
@@ -7425,7 +7425,7 @@ version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6a23615cd91773dfeffd45baae56e0446d1338da0068f2c571c206a266370dd"
 dependencies = [
- "trust-tasks-build 0.3.1",
+ "trust-tasks-build 0.3.2",
  "trust-tasks-rs 0.44.7",
 ]
 
@@ -7435,7 +7435,7 @@ version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c98bd6f3f4de5fa76c1127b9f20e143495d31d6dfd63d523be42d3bdf5fd3dfa"
 dependencies = [
- "trust-tasks-build 0.3.1",
+ "trust-tasks-build 0.3.2",
  "trust-tasks-rs 0.44.7",
 ]
 
@@ -7445,7 +7445,7 @@ version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6454b41b184434d7d690e47349b07df21f328e304f6da5aff2d6915d64fabad7"
 dependencies = [
- "trust-tasks-build 0.3.1",
+ "trust-tasks-build 0.3.2",
  "trust-tasks-rs 0.44.7",
 ]
 
