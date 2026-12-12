@@ -438,7 +438,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "trust-tasks-build 0.3.1",
- "trust-tasks-proof",
+ "trust-tasks-proof 0.44.5",
  "trust-tasks-rs 0.44.7",
  "url",
  "uuid",
@@ -549,7 +549,7 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "tracing",
  "trust-tasks-build 0.3.1",
- "trust-tasks-proof",
+ "trust-tasks-proof 0.44.5",
  "trust-tasks-rs 0.44.7",
  "uuid",
 ]
@@ -851,7 +851,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -2112,7 +2111,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c54e03a951783e8b327515db3f2a2fd0e3bed362a96b066f341ce66ed49b4ead"
 dependencies = [
  "data-encoding",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -6371,7 +6370,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -6823,6 +6822,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "trust-tasks-proof"
+version = "0.45.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c79130ed860b1081698e3ac626b344203e383e68362bf444d1b16e4c15a26e4"
+dependencies = [
+ "affinidi-crypto",
+ "affinidi-data-integrity",
+ "affinidi-did-common",
+ "affinidi-did-resolver-cache-sdk",
+ "affinidi-encoding",
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "trust-tasks-rs 0.44.7",
+]
+
+[[package]]
 name = "trust-tasks-rs"
 version = "0.41.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7198,7 +7217,7 @@ dependencies = [
  "tracing-subscriber",
  "trql-client",
  "trust-tasks-build 0.3.1",
- "trust-tasks-proof",
+ "trust-tasks-proof 0.45.1",
  "trust-tasks-rs 0.44.7",
  "url",
  "uuid",
