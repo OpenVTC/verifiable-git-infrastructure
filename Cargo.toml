@@ -628,7 +628,7 @@ trust-tasks-build = "0.3.1"
 # same line as the payload types. Its affinidi-data-integrity and DID-resolver
 # dependencies are the versions the TDK already builds here.
 # 0.44.5 is the floor messaging-sdk 0.54 requires.
-trust-tasks-proof = "0.44.5"
+trust-tasks-proof = "0.45.1"
 # The DIDComm delivery layer over the mediator websocket — the stack
 # vtc-service uses. Both are already in the graph through affinidi-tdk's
 # messaging SDK; they are named so the bridge keeps the proven sender of each

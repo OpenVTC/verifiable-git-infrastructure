@@ -437,7 +437,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "trust-tasks-build 0.3.1",
- "trust-tasks-proof",
+ "trust-tasks-proof 0.44.5",
  "trust-tasks-rs 0.44.7",
  "url",
  "uuid",
@@ -548,7 +548,7 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "tracing",
  "trust-tasks-build 0.3.1",
- "trust-tasks-proof",
+ "trust-tasks-proof 0.44.5",
  "trust-tasks-rs 0.44.7",
  "uuid",
 ]
@@ -6821,6 +6821,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "trust-tasks-proof"
+version = "0.45.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c79130ed860b1081698e3ac626b344203e383e68362bf444d1b16e4c15a26e4"
+dependencies = [
+ "affinidi-crypto",
+ "affinidi-data-integrity",
+ "affinidi-did-common",
+ "affinidi-did-resolver-cache-sdk",
+ "affinidi-encoding",
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "trust-tasks-rs 0.44.7",
+]
+
+[[package]]
 name = "trust-tasks-rs"
 version = "0.41.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7196,7 +7216,7 @@ dependencies = [
  "tracing-subscriber",
  "trql-client",
  "trust-tasks-build 0.3.1",
- "trust-tasks-proof",
+ "trust-tasks-proof 0.45.1",
  "trust-tasks-rs 0.44.7",
  "url",
  "uuid",
