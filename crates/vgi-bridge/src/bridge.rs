@@ -592,7 +592,11 @@ impl Bridge {
         );
         // When the VTC issued it: `closePullRequest` stands down for a
         // reopen by someone else after this (job 0.5, request rule 7).
-        record.issued_at = v.doc.issued_at.map(|t| t.timestamp());
+        record.issued_at = v.doc.issued_at.as_ref().map(|t| {
+            t.system_time()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        });
         // Durable before `accepted: true` (spec, request rule 4).
         match self.store.put_new(Table::Jobs, &job_id, &record) {
             Ok(true) => {}

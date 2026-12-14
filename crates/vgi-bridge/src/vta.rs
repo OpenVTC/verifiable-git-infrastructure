@@ -579,12 +579,18 @@ async fn fingerprint(
     Ok((keys, listed_keys(did, &docs.current(did).await?)?))
 }
 
+/// Milliseconds since the Unix epoch; an instant before it counts as the epoch.
+fn unix_millis(t: std::time::SystemTime) -> i64 {
+    t.duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
 /// When each of the DID's keys was created in the VTA (for "newest").
 async fn key_ages(session: &Session, did: &str) -> Result<BTreeMap<String, i64>> {
     let listed = active_keys(&session.client, &session.context).await?;
     Ok(listed
         .into_iter()
-        .filter_map(|k| Some((key_id_of(did, &k.key_id)?, k.created_at.timestamp_millis())))
+        .filter_map(|k| Some((key_id_of(did, &k.key_id)?, unix_millis(k.created_at))))
         .collect())
 }
 
@@ -1573,7 +1579,12 @@ pub(crate) mod testing {
                     }
                     Ok(self.bundle.lock().unwrap().clone())
                 }
-                u if u == tt::TASK_KEYS_LIST_0_2 => {
+                // vta-sdk asks for 0.4 (falling back to 0.3); the record shape
+                // the bridge reads is the same in each.
+                u if u == tt::TASK_KEYS_LIST_0_2
+                    || u == tt::TASK_KEYS_LIST_0_3
+                    || u == tt::TASK_KEYS_LIST_0_4 =>
+                {
                     let keys = self.keys_made.lock().unwrap();
                     let mut out: Vec<Value> = keys.iter().map(|(id, label, _)| json!({
                         "keyId": id, "derivationPath": "m/1", "keyType": "ed25519",
@@ -1597,7 +1608,11 @@ pub(crate) mod testing {
                     }
                     Ok(json!({ "keys": out }))
                 }
-                u if u == tt::TASK_KEYS_CREATE_0_1 => {
+                // vta-sdk 0.110 asks for 0.3 (falling back to 0.2).
+                u if u == tt::TASK_KEYS_CREATE_0_1
+                    || u == tt::TASK_KEYS_CREATE_0_2
+                    || u == tt::TASK_KEYS_CREATE_0_3 =>
+                {
                     let mut keys = self.keys_made.lock().unwrap();
                     let id = format!("key-{}", keys.len());
                     // Any Ed25519 private key in the VTA's multibase form.
@@ -1620,7 +1635,11 @@ pub(crate) mod testing {
                         "createdAt": "2026-09-25T00:00:00Z",
                     }}))
                 }
-                u if u == tt::TASK_KEYS_EXPORT_SECRET_0_1 => {
+                // vta-sdk 0.110 asks for 0.3 (falling back to 0.2).
+                u if u == tt::TASK_KEYS_EXPORT_SECRET_0_1
+                    || u == tt::TASK_KEYS_EXPORT_SECRET_0_2
+                    || u == tt::TASK_KEYS_EXPORT_SECRET_0_3 =>
+                {
                     let keys = self.keys_made.lock().unwrap();
                     let id = p["keyId"].as_str().unwrap_or("");
                     let (_, _, mb) = keys
