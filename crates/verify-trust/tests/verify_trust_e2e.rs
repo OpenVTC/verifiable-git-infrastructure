@@ -1776,7 +1776,7 @@ async fn webvh_log(port: u16, deactivate: bool) -> (String, String, [u8; 32]) {
         ..Default::default()
     };
     // Backdated so a deactivation entry's versionTime is strictly later.
-    let genesis = (chrono::Utc::now() - chrono::Duration::seconds(100)).fixed_offset();
+    let genesis = std::time::SystemTime::now() - std::time::Duration::from_secs(100);
     let mut state = DIDWebVHState::default();
     state
         .create_log_entry(Some(genesis), &doc, &params, &key)

@@ -425,8 +425,13 @@ trql-client = "0.32.0"
 # 0.103 -> 0.106 lets OpenVTC take vta-sdk 0.106, which refuses unsigned
 # trust-task refusals (VTI #3070; closes OVT-B010 there). Same trust-tasks 0.44 /
 # affinidi-tdk 0.53 line; only vta-sdk and its vti-specs crates move.
-vta-sdk = { version = "0.106.0", default-features = false }
-affinidi-tdk = "0.53"
+# 0.106 -> 0.110 moves the whole graph to the affinidi-tdk 0.55 / trust-tasks
+# 0.46 generation (resolver-cache 0.11, didwebvh-rs 0.10, data-integrity 0.11):
+# didwebvh-rs 0.8.6, which every resolver-cache 0.10 requires, was yanked, so
+# the 0.53 line fails `cargo audit --deny warnings`. That generation drops chrono
+# from its public APIs; instants are `SystemTime` / `Rfc3339Timestamp`.
+vta-sdk = { version = "0.110.0", default-features = false }
+affinidi-tdk = "0.55"
 # **Security floor**, named for it alone. 0.27.2 (with the DIDComm crate's
 # 0.15.9 below) binds an authcrypt message's reported sender to the key the
 # key agreement actually used — `skid` must equal the `apu` party info, and
@@ -444,7 +449,7 @@ affinidi-tdk = "0.53"
 # messaging-didcomm ^0.16, past both floors, so the DIDComm crate is no
 # longer named (verify-trust and the bridge never call it) and verify-trust no
 # longer names the SDK. The bridge still names the SDK because it uses it.
-affinidi-messaging-sdk = "0.54"
+affinidi-messaging-sdk = "0.55.1"
 # Named directly for one reason: the **floor**. The verifier resolves DIDs a
 # pull-request author chose — the `Signed-by-DID` trailer and the committer
 # header are attacker-supplied on a fork PR — so which hosts resolution may
@@ -474,7 +479,7 @@ affinidi-messaging-sdk = "0.54"
 #
 # No feature is chosen here: `affinidi-tdk` already takes this crate with its
 # default features, so this line adds a version requirement and nothing else.
-affinidi-did-resolver-cache-sdk = "0.10"
+affinidi-did-resolver-cache-sdk = "0.11.1"
 # did:scid identity rules (the `scid` module, 0.4.4): a `?src=` locator is not
 # part of the identity. Default features off: only the identifier helpers.
 # 0.4.5 is the first that compiles that way (0.4.4's `KeyMaterial::generate`
@@ -483,7 +488,7 @@ affinidi-did-resolver-cache-sdk = "0.10"
 affinidi-did-common = { version = "0.6", default-features = false }
 multibase = "0.9"
 # Test-only: build real did:webvh logs (verify-trust's deactivated-signer test).
-didwebvh-rs = "0.8.6"
+didwebvh-rs = "0.10.1"
 affinidi-secrets-resolver = "0.7"
 pgp = "0.21"
 clap = { version = "4.6", features = ["derive"] }
@@ -561,7 +566,7 @@ wiremock = "0.6"
 # registry on the same mediator really answers, and an `ExplicitAllow`
 # mediator really refuses. Dev-only. 0.11 is the line on the messaging SDK
 # 0.30 / TDK 0.20 that verify-trust's transports and the bridge use.
-affinidi-messaging-test-mediator = { version = "0.60", features = ["tsp"] }
+affinidi-messaging-test-mediator = { version = "0.63", features = ["tsp"] }
 
 # ── the bridge (vgi-bridge) ─────────────────────────────────────────────────
 # The per-community service that holds the forge credentials and runs the
@@ -613,7 +618,7 @@ affinidi-messaging-test-mediator = { version = "0.60", features = ["tsp"] }
 # 0.41 is the line vta-sdk 0.92 (Fig) is on.
 #
 # 0.44 is the line vta-sdk 0.102 (TDK 0.53) is on.
-trust-tasks-rs = { version = "0.44.7", default-features = false }
+trust-tasks-rs = { version = "0.46", default-features = false }
 # `trust-tasks-trql`: the trust-tasks line trql-client is on, for the
 # mediator transports' `TrqlTransport` impls in verify-trust, which must name
 # trql-client's own `TrustTask` (`E0053` otherwise). trql-client 0.32 is on
@@ -623,12 +628,12 @@ trust-tasks-trql = { package = "trust-tasks-rs", version = "0.41.2", default-fea
 # Build dependency of `vgi-bridge`: generates `vgi_bridge::specs` from the
 # vendored bundles. `trust-tasks check` (trust-tasks-cli) verifies them. 0.1.2
 # is the release that generates for trust-tasks-rs 0.36.
-trust-tasks-build = "0.3.1"
+trust-tasks-build = "0.4"
 # Data Integrity sign/verify for Trust Task documents (eddsa-jcs-2022), on the
 # same line as the payload types. Its affinidi-data-integrity and DID-resolver
 # dependencies are the versions the TDK already builds here.
 # 0.44.5 is the floor messaging-sdk 0.54 requires.
-trust-tasks-proof = "0.45.1"
+trust-tasks-proof = "0.48"
 # The DIDComm delivery layer over the mediator websocket — the stack
 # vtc-service uses. Both are already in the graph through affinidi-tdk's
 # messaging SDK; they are named so the bridge keeps the proven sender of each

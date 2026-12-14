@@ -29,7 +29,6 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use chrono::{TimeDelta, Utc};
 use serde::Serialize;
 use serde_json::Value;
 use trust_tasks_rs::{
@@ -336,7 +335,7 @@ impl DocChecker {
             vtc_did: vtc_did.into(),
             bridge_did: bridge_did.into(),
             freshness: FreshnessPolicy::consequential()
-                .with_max_age(TimeDelta::seconds(max_age_secs as i64)),
+                .with_max_age(std::time::Duration::from_secs(max_age_secs)),
             proof,
         }
     }
@@ -388,7 +387,7 @@ impl DocChecker {
             ));
         }
         // 5. Fresh.
-        if let Err(reason) = doc.validate_freshness(Utc::now(), &self.freshness) {
+        if let Err(reason) = doc.validate_freshness(std::time::SystemTime::now(), &self.freshness) {
             let payload: ErrorPayload = reason.into();
             return Err(Box::new(Refusal {
                 payload,
@@ -470,7 +469,7 @@ pub async fn signed_request(
     doc.thread_id = Some(id.clone());
     doc.issuer = Some(identity.did().to_string());
     doc.recipient = Some(vtc_did.to_string());
-    doc.issued_at = Some(Utc::now());
+    doc.issued_at = Some(trust_tasks_rs::issued_at_now());
     let signed = identity.sign(&serde_json::to_value(&doc)?).await?;
     Ok((id, signed))
 }
@@ -719,7 +718,7 @@ mod tests {
             "type": JOB_TYPE,
             "issuer": vtc.did(),
             "recipient": bridge,
-            "issuedAt": Utc::now().to_rfc3339(),
+            "issuedAt": chrono::Utc::now().to_rfc3339(),
             "payload": payload,
         });
         vtc.sign(&doc).await.unwrap()
@@ -782,7 +781,7 @@ mod tests {
         // Claiming the VTC as issuer but signed by someone else.
         let mut forged = json!({
             "id": new_id(), "type": JOB_TYPE, "issuer": other.did(),
-            "recipient": bridge.did(), "issuedAt": Utc::now().to_rfc3339(), "payload": payload,
+            "recipient": bridge.did(), "issuedAt": chrono::Utc::now().to_rfc3339(), "payload": payload,
         });
         forged = other.sign(&forged).await.unwrap();
         forged["issuer"] = json!(vtc.did());
@@ -812,7 +811,7 @@ mod tests {
             .sign_with_purpose(
                 &json!({
                     "id": new_id(), "type": JOB_TYPE, "issuer": vtc.did(),
-                    "recipient": bridge.did(), "issuedAt": Utc::now().to_rfc3339(),
+                    "recipient": bridge.did(), "issuedAt": chrono::Utc::now().to_rfc3339(),
                     "payload": {"jobId": "j", "namespace": "n", "kind": "inspect"},
                 }),
                 "assertionMethod",
