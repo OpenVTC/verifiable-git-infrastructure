@@ -24,6 +24,9 @@ pub struct InstallArgs<'a> {
     /// VTA key UUID for the persona's signing key (stored in keyring so
     /// `did-git-sign -Y sign` can fetch the secret on demand).
     pub vta_key_id: String,
+    /// The DID whose key namespace holds `vta_key_id`, when it is not
+    /// `credential_did`'s own (see [`VtaCredentials::key_owner`]).
+    pub vta_key_owner: Option<String>,
     /// DID this binary authenticates to the VTA as. The persona admin DID
     /// minted during VTA provisioning is the right value here.
     pub credential_did: String,
@@ -86,6 +89,7 @@ pub fn install(args: InstallArgs<'_>) -> Result<InstallResult> {
         credential_did: args.credential_did,
         private_key_multibase: args.credential_private_key_mb,
         key_id: args.vta_key_id,
+        key_owner: args.vta_key_owner,
         mediator_did: args.mediator_did,
     };
 
@@ -127,6 +131,7 @@ pub fn add_identity(args: InstallArgs<'_>) -> Result<String> {
         credential_did: args.credential_did,
         private_key_multibase: args.credential_private_key_mb,
         key_id: args.vta_key_id,
+        key_owner: args.vta_key_owner,
         mediator_did: args.mediator_did,
     };
     config::store_vta_credentials(&args.did_key_id, &vta_creds)?;

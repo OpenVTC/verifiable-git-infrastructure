@@ -159,6 +159,14 @@ enum Commands {
         #[arg(long)]
         key_id: Option<String>,
 
+        /// The DID whose key namespace holds `--key-id`, when the key is not
+        /// the credential's own: a persona key another identity (the account)
+        /// created and granted this credential. The VTA finds such a key only
+        /// when it is named with its owner (VTI-B084). Interactive selection
+        /// reads it from the key's listing.
+        #[arg(long, requires = "key_id")]
+        key_owner: Option<String>,
+
         /// DID#key-id to use as signing identity (skip interactive selection)
         #[arg(long)]
         did_key_id: Option<String>,
@@ -337,6 +345,7 @@ async fn main() -> Result<()> {
             name,
             vta_url,
             key_id,
+            key_owner,
             did_key_id,
             yes,
             resolve_agent_names,
@@ -359,6 +368,7 @@ async fn main() -> Result<()> {
                 name,
                 vta_url,
                 key_id,
+                key_owner,
                 did_key_id,
                 yes,
                 resolve_agent_names,
@@ -446,6 +456,7 @@ async fn cmd_init(
     user_name: Option<String>,
     vta_url_override: Option<String>,
     key_id_override: Option<String>,
+    key_owner_override: Option<String>,
     did_key_id_override: Option<String>,
     yes: bool,
     resolve_agent_names: bool,
@@ -560,10 +571,10 @@ async fn cmd_init(
         // and are opt-in.
         let mut book = names::book_from_vta(&client).await;
 
-        let (key_id, did_key_id) =
+        let (key_id, key_owner, did_key_id) =
             if let (Some(kid), Some(dkid)) = (key_id_override, did_key_id_override) {
                 // Non-interactive: use provided values directly
-                (kid, dkid)
+                (kid, key_owner_override, dkid)
             } else {
                 // Interactive: select context, DID, and signing key
                 interactive_select(&client, &mut book, resolve_agent_names, yes, presentation)
@@ -574,7 +585,11 @@ async fn cmd_init(
 
         // The persona key's public bytes, for the allowed_signers entry. Read,
         // not exported: the private half stays in the VTA.
-        let verifying_key = vta::signing_public_key(&client, &key_id).await?;
+        let verifying_key = vta::signing_public_key(
+            &client,
+            vta::KeyRef::with_owner(&key_id, key_owner.as_deref()),
+        )
+        .await?;
 
         // Cache the REST token we already have so the very next sign operation
         // doesn't have to re-auth. A DIDComm session has none to cache.
@@ -587,6 +602,7 @@ async fn cmd_init(
             global: false,
             did_key_id: did_key_id.clone(),
             vta_key_id: key_id,
+            vta_key_owner: key_owner,
             credential_did: admin.admin_did.clone(),
             credential_private_key_mb: admin.admin_private_key_mb.clone(),
             vta_did: vta_did.clone(),
@@ -817,7 +833,7 @@ async fn interactive_select(
     resolve_agent_names: bool,
     yes: bool,
     presentation: vta_sdk::client::DidPresentation,
-) -> Result<(String, String)> {
+) -> Result<(String, Option<String>, String)> {
     // 1. List and select context
     let contexts = client
         .list_contexts()
@@ -974,7 +990,13 @@ async fn interactive_select(
     println!("Signing identity: {did_key_id}");
     println!();
 
-    Ok((selected_key.key_id.clone(), did_key_id.clone()))
+    // The listing names the key's owner when it is a free-standing key in
+    // someone else's namespace; the signer names it the same way (VTI-B084).
+    Ok((
+        selected_key.key_id.clone(),
+        selected_key.owner.clone(),
+        did_key_id.clone(),
+    ))
 }
 
 /// Every active key in `context` (exactly that context: `keys/list` filters
@@ -1310,7 +1332,7 @@ async fn cmd_verify() -> Result<()> {
     let test_data = b"did-git-sign verification test";
     let signature = sign::sign_with_vta(
         &client,
-        &creds.key_id,
+        creds.key_ref(),
         vgi_core::GIT_SSHSIG_NAMESPACE,
         test_data,
         mode,
@@ -1634,6 +1656,9 @@ async fn cmd_health(
         Err(e) => println!("Signer:          INVALID ({e})"),
     }
     println!("Signing Key ID:  {}", creds.key_id);
+    if let Some(owner) = &creds.key_owner {
+        println!("Key owner:       {owner}");
+    }
 
     // A VTA reached through its mediator (DIDComm or TSP) is asked over the
     // authenticated session; one reached over REST over HTTPS. The stored URL
@@ -1701,7 +1726,7 @@ async fn cmd_health(
 
             // Fetch signing key and show public key
             print!("Signing key:     ");
-            match vta::signing_public_key(&client, &creds.key_id).await {
+            match vta::signing_public_key(&client, creds.key_ref()).await {
                 Ok(verifying_key) => {
                     println!("OK");
                     println!();

@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, bail};
 use vta_sdk::client::{AutoConnect, ClientIdentity, ConnectedVta, VtaClient};
+pub use vta_sdk::keys::KeyRef;
 use zeroize::Zeroize;
 
 use crate::config::{self, SigningConfig, VtaCredentials};
@@ -216,6 +217,12 @@ pub fn client_with_identity(
 /// never leaves it.
 pub const TASK_KEYS_SIGN_SSHSIG: &str = "https://trusttasks.org/spec/keys/sign-sshsig/0.1";
 
+/// `keys/sign-sshsig/0.2` — 0.1 over `keys/_shared/0.2`, which names a key in
+/// another owner's namespace with `keyOwner` (VTI-B084). Sent when the key
+/// has an owner other than the credential; 0.1 otherwise, which every VTA
+/// serving the task knows.
+pub const TASK_KEYS_SIGN_SSHSIG_0_2: &str = "https://trusttasks.org/spec/keys/sign-sshsig/0.2";
+
 /// What the VTA answered to a `keys/sign-sshsig` request.
 #[derive(Debug)]
 pub enum RemoteSignature {
@@ -241,20 +248,27 @@ pub enum RemoteSignature {
 /// back to exporting the key is acceptable. Every other refusal is an error.
 pub async fn sign_sshsig(
     client: &VtaClient,
-    key_id: &str,
+    key: KeyRef<'_>,
     message_hash: &[u8; 64],
 ) -> Result<RemoteSignature> {
     use base64::Engine;
     let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    let payload = serde_json::json!({
-        "keyId": key_id,
+    let mut payload = serde_json::json!({
+        "keyId": key.key_id,
         "algorithm": "EdDSA",
         "namespace": vgi_core::GIT_SSHSIG_NAMESPACE,
         "hashAlgorithm": "sha512",
         "messageHash": b64.encode(message_hash),
     });
+    let task = match key.owner {
+        Some(owner) => {
+            payload["keyOwner"] = owner.into();
+            TASK_KEYS_SIGN_SSHSIG_0_2
+        }
+        None => TASK_KEYS_SIGN_SSHSIG,
+    };
     let reply = client
-        .dispatch_trust_task_document(TASK_KEYS_SIGN_SSHSIG, payload, 30)
+        .dispatch_trust_task_document(task, payload, 30)
         .await
         .map_err(|e| anyhow::anyhow!("keys/sign-sshsig: {e}"))?;
     let body = reply.get("payload").cloned().unwrap_or_default();
@@ -293,10 +307,11 @@ pub async fn sign_sshsig(
 /// anything is written.
 pub async fn signing_public_key(
     client: &VtaClient,
-    key_id: &str,
+    key: KeyRef<'_>,
 ) -> Result<ed25519_dalek::VerifyingKey> {
+    let key_id = key.key_id;
     let record = client
-        .get_key(key_id)
+        .get_key(key)
         .await
         .map_err(|e| anyhow::anyhow!("failed to read signing key {key_id}: {e}"))?;
     if record.key_type != vta_sdk::keys::KeyType::Ed25519 {
@@ -316,9 +331,10 @@ pub async fn signing_public_key(
 ///
 /// The fallback for a VTA without `keys/sign-sshsig`: the key leaves the VTA
 /// for the length of one signature. [`sign_sshsig`] is preferred.
-pub async fn get_signing_key(client: &VtaClient, key_id: &str) -> Result<SeedMaterial> {
+pub async fn get_signing_key(client: &VtaClient, key: KeyRef<'_>) -> Result<SeedMaterial> {
+    let key_id = key.key_id;
     let resp = client
-        .get_key_secret(key_id)
+        .get_key_secret(key)
         .await
         .map_err(|e| anyhow::anyhow!("failed to fetch key secret: {e}"))?;
 
@@ -361,6 +377,7 @@ mod tests {
             credential_did: "did:key:z6Mk123".to_string(),
             private_key_multibase: "z...".to_string(),
             key_id: "key-1".to_string(),
+            key_owner: None,
             mediator_did: None,
         }
     }
@@ -372,7 +389,7 @@ mod tests {
     async fn test_get_signing_key_without_identity_refused_before_io() {
         let bare = VtaClient::new("http://127.0.0.1:1");
         bare.set_token("test-token".to_string());
-        let err = match get_signing_key(&bare, "key-1").await {
+        let err = match get_signing_key(&bare, KeyRef::own("key-1")).await {
             Err(e) => format!("{e:#}"),
             Ok(_) => panic!("an identity-less client must not fetch a key secret"),
         };
@@ -394,7 +411,7 @@ mod tests {
             "did:example:vta",
         );
         client.set_token("test-token".to_string());
-        let err = match get_signing_key(&client, "key-1").await {
+        let err = match get_signing_key(&client, KeyRef::own("key-1")).await {
             Err(e) => format!("{e:#}"),
             Ok(_) => panic!("a garbage key against an unreachable VTA must not succeed"),
         };
