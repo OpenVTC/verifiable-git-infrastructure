@@ -12,7 +12,7 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.43.0"
+version = "0.44.0"
 edition = "2024"
 rust-version = "1.95.0"
 authors = ["Glenn Gore <glenn@affinidi.com>"]
@@ -22,13 +22,13 @@ publish = true
 
 [workspace.dependencies]
 # VGI shared primitives (sshsig codec, commit handling, DID key extraction).
-vgi-core = { version = "0.43.0", path = "crates/vgi-core" }
+vgi-core = { version = "0.44.0", path = "crates/vgi-core" }
 # Forge-neutral adapter trait and types for the git-namespaces bridge.
-vgi-forge = { version = "0.43.0", path = "crates/vgi-forge" }
+vgi-forge = { version = "0.44.0", path = "crates/vgi-forge" }
 # The adapters and the verifier, for the bridge.
-vgi-forge-github = { version = "0.43.0", path = "crates/vgi-forge-github" }
-vgi-forge-forgejo = { version = "0.43.0", path = "crates/vgi-forge-forgejo" }
-verify-trust = { version = "0.43.0", path = "crates/verify-trust" }
+vgi-forge-github = { version = "0.44.0", path = "crates/vgi-forge-github" }
+vgi-forge-forgejo = { version = "0.44.0", path = "crates/vgi-forge-forgejo" }
+verify-trust = { version = "0.44.0", path = "crates/verify-trust" }
 # Trust Registry query client (registry authorization queries).
 #
 # Held on a git `rev` for several releases while the registry workspace caught
@@ -430,7 +430,7 @@ trql-client = "0.32.0"
 # didwebvh-rs 0.8.6, which every resolver-cache 0.10 requires, was yanked, so
 # the 0.53 line fails `cargo audit --deny warnings`. That generation drops chrono
 # from its public APIs; instants are `SystemTime` / `Rfc3339Timestamp`.
-vta-sdk = { version = "0.110.0", default-features = false }
+vta-sdk = { version = "0.111.0", default-features = false }
 affinidi-tdk = "0.55"
 # **Security floor**, named for it alone. 0.27.2 (with the DIDComm crate's
 # 0.15.9 below) binds an authcrypt message's reported sender to the key the
@@ -479,7 +479,7 @@ affinidi-messaging-sdk = "0.55.1"
 #
 # No feature is chosen here: `affinidi-tdk` already takes this crate with its
 # default features, so this line adds a version requirement and nothing else.
-affinidi-did-resolver-cache-sdk = "0.11.1"
+affinidi-did-resolver-cache-sdk = "0.11.3"
 # did:scid identity rules (the `scid` module, 0.4.4): a `?src=` locator is not
 # part of the identity. Default features off: only the identifier helpers.
 # 0.4.5 is the first that compiles that way (0.4.4's `KeyMaterial::generate`
@@ -488,7 +488,7 @@ affinidi-did-resolver-cache-sdk = "0.11.1"
 affinidi-did-common = { version = "0.6", default-features = false }
 multibase = "0.9"
 # Test-only: build real did:webvh logs (verify-trust's deactivated-signer test).
-didwebvh-rs = "0.10.1"
+didwebvh-rs = "0.11"
 affinidi-secrets-resolver = "0.7"
 pgp = "0.21"
 clap = { version = "4.6", features = ["derive"] }

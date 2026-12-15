@@ -1579,11 +1579,13 @@ pub(crate) mod testing {
                     }
                     Ok(self.bundle.lock().unwrap().clone())
                 }
-                // vta-sdk asks for 0.4 (falling back to 0.3); the record shape
-                // the bridge reads is the same in each.
+                // vta-sdk asks for 0.5 (falling back to 0.4, then 0.3); the
+                // record shape the bridge reads is the same in each (0.5 adds
+                // the `mlkem1024` key type, 0.4 `mldsa87`).
                 u if u == tt::TASK_KEYS_LIST_0_2
                     || u == tt::TASK_KEYS_LIST_0_3
-                    || u == tt::TASK_KEYS_LIST_0_4 =>
+                    || u == tt::TASK_KEYS_LIST_0_4
+                    || u == tt::TASK_KEYS_LIST_0_5 =>
                 {
                     let keys = self.keys_made.lock().unwrap();
                     let mut out: Vec<Value> = keys.iter().map(|(id, label, _)| json!({
@@ -1608,10 +1610,11 @@ pub(crate) mod testing {
                     }
                     Ok(json!({ "keys": out }))
                 }
-                // vta-sdk 0.110 asks for 0.3 (falling back to 0.2).
+                // vta-sdk 0.111 asks for 0.4 (falling back to 0.3, then 0.2).
                 u if u == tt::TASK_KEYS_CREATE_0_1
                     || u == tt::TASK_KEYS_CREATE_0_2
-                    || u == tt::TASK_KEYS_CREATE_0_3 =>
+                    || u == tt::TASK_KEYS_CREATE_0_3
+                    || u == tt::TASK_KEYS_CREATE_0_4 =>
                 {
                     let mut keys = self.keys_made.lock().unwrap();
                     let id = format!("key-{}", keys.len());
@@ -1635,10 +1638,11 @@ pub(crate) mod testing {
                         "createdAt": "2026-09-25T00:00:00Z",
                     }}))
                 }
-                // vta-sdk 0.110 asks for 0.3 (falling back to 0.2).
+                // vta-sdk 0.111 asks for 0.4 (falling back to 0.3, then 0.2).
                 u if u == tt::TASK_KEYS_EXPORT_SECRET_0_1
                     || u == tt::TASK_KEYS_EXPORT_SECRET_0_2
-                    || u == tt::TASK_KEYS_EXPORT_SECRET_0_3 =>
+                    || u == tt::TASK_KEYS_EXPORT_SECRET_0_3
+                    || u == tt::TASK_KEYS_EXPORT_SECRET_0_4 =>
                 {
                     let keys = self.keys_made.lock().unwrap();
                     let id = p["keyId"].as_str().unwrap_or("");
