@@ -99,15 +99,15 @@ pub fn resolve_signer_mode() -> Result<SignerMode> {
 /// otherwise by exporting the key for this one signature.
 pub async fn sign_with_vta(
     client: &vta_sdk::client::VtaClient,
-    key_id: &str,
+    key: vta::KeyRef<'_>,
     namespace: &str,
     data: &[u8],
     mode: SignerMode,
 ) -> Result<String> {
     if mode != SignerMode::Export {
-        match vta::sign_sshsig(client, key_id, &sshsig_message_hash(data)).await? {
+        match vta::sign_sshsig(client, key, &sshsig_message_hash(data)).await? {
             vta::RemoteSignature::Signed(raw) => {
-                let verifying_key = vta::signing_public_key(client, key_id).await?;
+                let verifying_key = vta::signing_public_key(client, key).await?;
                 return assemble_ssh_signature(&verifying_key, namespace, data, &raw);
             }
             vta::RemoteSignature::Unsupported if mode == SignerMode::Vta => anyhow::bail!(
@@ -137,7 +137,7 @@ pub async fn sign_with_vta(
             ),
         }
     }
-    let seed = vta::get_signing_key(client, key_id).await?;
+    let seed = vta::get_signing_key(client, key).await?;
     let signing_key = SigningKey::from_bytes(seed.as_bytes());
     let verifying_key = signing_key.verifying_key();
     create_ssh_signature(&signing_key, &verifying_key, namespace, data)
@@ -376,7 +376,7 @@ pub async fn handle_sign(
     let mode = resolve_signer_mode()?;
 
     let (client, creds) = vta::authenticate(&cfg).await?;
-    let signature = sign_with_vta(&client, &creds.key_id, namespace, &data, mode).await?;
+    let signature = sign_with_vta(&client, creds.key_ref(), namespace, &data, mode).await?;
 
     // Write the signature to <file>.sig, mirroring ssh-keygen -Y sign behaviour.
     // Git reads the signature back from that path after the signing program exits.

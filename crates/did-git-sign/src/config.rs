@@ -40,6 +40,14 @@ pub struct VtaCredentials {
     pub private_key_multibase: String,
     /// VTA key ID for the Ed25519 signing key
     pub key_id: String,
+    /// The DID whose key namespace holds `key_id`, when that is not the
+    /// credential's own: a persona key the account created and granted this
+    /// credential, which the VTA finds only when named with its owner
+    /// (`keyOwner`, `keys/_shared/0.2`, VTI-B084). `None` for a key the
+    /// credential owns and for one bound to a DID document (named by its DID
+    /// URL). `#[serde(default)]` keeps entries written before it loadable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_owner: Option<String>,
     /// DIDComm mediator DID advertised by the VTA. When set, `did-git-sign`
     /// authenticates by opening a DIDComm session against this mediator
     /// instead of running REST challenge-response — required for VTAs that
@@ -63,8 +71,17 @@ impl std::fmt::Debug for VtaCredentials {
             .field("credential_did", &self.credential_did)
             .field("private_key_multibase", &"<redacted>")
             .field("key_id", &self.key_id)
+            .field("key_owner", &self.key_owner)
             .field("mediator_did", &self.mediator_did)
             .finish()
+    }
+}
+
+impl VtaCredentials {
+    /// How the VTA is asked for the signing key: its id, with its owner when
+    /// that is not the credential.
+    pub fn key_ref(&self) -> vta_sdk::keys::KeyRef<'_> {
+        vta_sdk::keys::KeyRef::with_owner(&self.key_id, self.key_owner.as_deref())
     }
 }
 
@@ -264,6 +281,7 @@ mod tests {
             credential_did: "did:key:z6Mk123".to_string(),
             private_key_multibase: "z1234".to_string(),
             key_id: "key-1".to_string(),
+            key_owner: None,
             mediator_did: None,
         };
         let json = serde_json::to_string(&creds).unwrap();
@@ -271,6 +289,32 @@ mod tests {
         assert_eq!(parsed.vta_url, creds.vta_url);
         assert_eq!(parsed.key_id, creds.key_id);
         assert_eq!(parsed.credential_did, creds.credential_did);
+    }
+
+    /// A keyring entry written before `key_owner` existed still loads, naming
+    /// the credential's own key; one with an owner names the key with it.
+    #[test]
+    fn key_owner_is_optional_and_names_the_key() {
+        let legacy = r#"{"vta_url":"","vta_did":"did:example:vta","credential_did":"did:key:z6Mk1",
+            "private_key_multibase":"z1","key_id":"m/26'/2'/0'/0'/0'"}"#;
+        let creds: VtaCredentials = serde_json::from_str(legacy).unwrap();
+        assert_eq!(creds.key_owner, None);
+        assert_eq!(
+            creds.key_ref(),
+            vta_sdk::keys::KeyRef::own("m/26'/2'/0'/0'/0'")
+        );
+        assert!(!serde_json::to_string(&creds).unwrap().contains("key_owner"));
+
+        let owned = VtaCredentials {
+            key_owner: Some("did:key:z6MkAccount".into()),
+            ..creds
+        };
+        let parsed: VtaCredentials =
+            serde_json::from_str(&serde_json::to_string(&owned).unwrap()).unwrap();
+        assert_eq!(
+            parsed.key_ref(),
+            vta_sdk::keys::KeyRef::owned_by("did:key:z6MkAccount", "m/26'/2'/0'/0'/0'")
+        );
     }
 
     #[test]
@@ -281,6 +325,7 @@ mod tests {
             credential_did: "did:key:z6Mk123".to_string(),
             private_key_multibase: "MARKER_MUST_NOT_LEAK".to_string(),
             key_id: "key-1".to_string(),
+            key_owner: None,
             mediator_did: Some("did:example:mediator".to_string()),
         };
         let debug = format!("{creds:?}");
