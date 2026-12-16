@@ -2291,9 +2291,9 @@ dependencies = [
 name = "did-git-sign"
 version = "0.45.0"
 dependencies = [
+ "affinidi-time",
  "anyhow",
  "base64 0.23.1",
- "chrono",
  "clap",
  "dialoguer",
  "dirs",
@@ -7113,7 +7113,6 @@ dependencies = [
  "anyhow",
  "async-trait",
  "base64 0.23.1",
- "chrono",
  "clap",
  "didwebvh-rs",
  "ed25519-dalek 3.0.0",
@@ -7155,12 +7154,12 @@ dependencies = [
  "affinidi-messaging-sdk",
  "affinidi-messaging-test-mediator",
  "affinidi-tdk",
+ "affinidi-time",
  "anyhow",
  "async-trait",
  "aws-lc-rs",
  "axum",
  "base64 0.23.1",
- "chrono",
  "clap",
  "ed25519-dalek 3.0.0",
  "futures-util",
@@ -7268,9 +7267,9 @@ dependencies = [
 name = "vgi-forge-github"
 version = "0.45.0"
 dependencies = [
+ "affinidi-time",
  "aws-lc-rs",
  "base64 0.23.1",
- "chrono",
  "hex",
  "http",
  "reqwest",

@@ -212,7 +212,7 @@ pub async fn run(cfg: BridgeConfig, keys: Keys) -> Result<()> {
             // The state first: which signing key signs depends on when each
             // was first listed, which the VTA keeps.
             let (store, mirror, remote) = vta::attach(&session, store, budget).await?;
-            let policy = vta::SigningPolicy::load(&store, v, chrono::Utc::now().timestamp())?;
+            let policy = vta::SigningPolicy::load(&store, v, crate::bridge::now())?;
             let (identity, policy) = vta::with_retry(budget, "fetching the bridge's keys", || {
                 session.load_identity(v.did.as_deref(), docs.as_ref(), None, &policy)
             })

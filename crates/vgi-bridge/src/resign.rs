@@ -77,7 +77,6 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, anyhow, bail};
-use chrono::Utc;
 use http::StatusCode;
 use verify_trust::pgp_exempt::ExemptKeyring;
 use vgi_core::{
@@ -798,7 +797,7 @@ pub async fn run(
         "{} <{}> {} +0000",
         bridge.cfg.resign.committer_name,
         bridge.cfg.resign.committer_email,
-        Utc::now().timestamp()
+        crate::bridge::now()
     );
 
     // A reason found in the commits themselves is noted for the check.

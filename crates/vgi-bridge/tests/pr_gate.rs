@@ -6,7 +6,6 @@
 mod common;
 
 use axum::http::StatusCode;
-use chrono::Utc;
 use common::*;
 use serde_json::{Value, json};
 use vgi_bridge::store::{NamespaceRecord, OutboxEntry, Table};
@@ -412,8 +411,12 @@ async fn a_reopen_by_someone_else_after_the_job_was_issued_wins() {
     let mut w = gate_world().await;
     mount_any_token(&w.server).await;
     mount_pull(&w.server, "open", false).await;
-    let later = (Utc::now() + chrono::TimeDelta::seconds(60)).to_rfc3339();
-    let earlier = (Utc::now() - chrono::TimeDelta::seconds(600)).to_rfc3339();
+    let later =
+        affinidi_time::format_rfc3339(affinidi_time::now() + std::time::Duration::from_secs(60))
+            .unwrap();
+    let earlier =
+        affinidi_time::format_rfc3339(affinidi_time::now() - std::time::Duration::from_secs(600))
+            .unwrap();
     mount_events(
         &w.server,
         json!([
@@ -446,8 +449,12 @@ async fn a_reopen_before_the_job_or_by_the_bridge_itself_does_not_stop_it() {
     let mut w = gate_world().await;
     mount_any_token(&w.server).await;
     mount_pull(&w.server, "open", false).await;
-    let later = (Utc::now() + chrono::TimeDelta::seconds(60)).to_rfc3339();
-    let earlier = (Utc::now() - chrono::TimeDelta::seconds(600)).to_rfc3339();
+    let later =
+        affinidi_time::format_rfc3339(affinidi_time::now() + std::time::Duration::from_secs(60))
+            .unwrap();
+    let earlier =
+        affinidi_time::format_rfc3339(affinidi_time::now() - std::time::Duration::from_secs(600))
+            .unwrap();
     mount_events(
         &w.server,
         json!([

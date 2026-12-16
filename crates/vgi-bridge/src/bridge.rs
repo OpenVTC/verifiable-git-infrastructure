@@ -9,7 +9,6 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
-use chrono::Utc;
 use serde_json::{Value, json};
 use trust_tasks_rs::Payload as _;
 use trust_tasks_rs::{ErrorPayload, StandardCode, TrustTask};
@@ -160,9 +159,32 @@ impl std::fmt::Debug for Bridge {
 /// for the next resend.
 const OUTBOX_FLUSH: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// Unix seconds now.
+/// Unix seconds now (negative, never a panic, if the clock is before 1970).
 pub(crate) fn now() -> i64 {
-    Utc::now().timestamp()
+    affinidi_time::unix_seconds(affinidi_time::now())
+}
+
+/// Now as RFC 3339, in the form the tests' stand-in VTC and VTA have always
+/// stamped `issuedAt` / `updatedAt`: UTC as `+00:00` (not `Z`), with as many
+/// fractional digits as the instant needs (none, 3, 6 or 9).
+#[cfg(test)]
+pub(crate) fn now_rfc3339() -> String {
+    rfc3339_utc_offset(affinidi_time::now())
+}
+
+/// `time` as RFC 3339 with a `+00:00` offset, byte for byte what chrono's
+/// `DateTime<Utc>::to_rfc3339` wrote. A clock outside years 0000..=9999,
+/// which RFC 3339 cannot write, gives an empty string: a stamp any reader
+/// refuses, not a panic.
+#[cfg(test)]
+pub(crate) fn rfc3339_utc_offset(time: std::time::SystemTime) -> String {
+    match affinidi_time::format_rfc3339(time) {
+        Ok(text) => match text.strip_suffix('Z') {
+            Some(base) => format!("{base}+00:00"),
+            None => text,
+        },
+        Err(_) => String::new(),
+    }
 }
 
 /// A job refusal at request time.
@@ -1269,5 +1291,53 @@ impl Bridge {
         // Orphaned namespaces past their retention; never one for being
         // quiet (event 0.6).
         self.sweep_orphaned().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    /// `issuedAt` / `updatedAt` keep the form chrono's `to_rfc3339` wrote:
+    /// `+00:00`, and only the fractional digits the instant needs. The
+    /// expected strings were produced by chrono 0.4.46.
+    #[test]
+    fn stamps_keep_the_chrono_form() {
+        let at = |secs: u64, nanos: u32| UNIX_EPOCH + Duration::new(secs, nanos);
+        let cases = [
+            (at(1_790_000_000, 0), "2026-09-21T14:13:20+00:00"),
+            (
+                at(1_790_000_000, 500_000_000),
+                "2026-09-21T14:13:20.500+00:00",
+            ),
+            (
+                at(1_790_000_000, 123_456_000),
+                "2026-09-21T14:13:20.123456+00:00",
+            ),
+            (
+                at(1_790_000_000, 123_456_789),
+                "2026-09-21T14:13:20.123456789+00:00",
+            ),
+            (at(0, 0), "1970-01-01T00:00:00+00:00"),
+            (
+                UNIX_EPOCH - Duration::from_millis(500),
+                "1969-12-31T23:59:59.500+00:00",
+            ),
+        ];
+        for (time, chrono_wrote) in cases {
+            assert_eq!(rfc3339_utc_offset(time), chrono_wrote);
+        }
+        let far = UNIX_EPOCH + Duration::from_secs(400_000_000_000);
+        assert_eq!(rfc3339_utc_offset(far), "");
+    }
+
+    #[test]
+    fn now_is_unix_seconds_and_its_stamp_reads_back() {
+        let before = now();
+        let stamp = now_rfc3339();
+        assert!(stamp.ends_with("+00:00"), "{stamp}");
+        let read = affinidi_time::unix_seconds(affinidi_time::parse_rfc3339(&stamp).unwrap());
+        assert!(read >= before && read <= now(), "{before} {read}");
     }
 }

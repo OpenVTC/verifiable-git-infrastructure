@@ -718,7 +718,7 @@ mod tests {
             "type": JOB_TYPE,
             "issuer": vtc.did(),
             "recipient": bridge,
-            "issuedAt": chrono::Utc::now().to_rfc3339(),
+            "issuedAt": crate::bridge::now_rfc3339(),
             "payload": payload,
         });
         vtc.sign(&doc).await.unwrap()
@@ -781,7 +781,7 @@ mod tests {
         // Claiming the VTC as issuer but signed by someone else.
         let mut forged = json!({
             "id": new_id(), "type": JOB_TYPE, "issuer": other.did(),
-            "recipient": bridge.did(), "issuedAt": chrono::Utc::now().to_rfc3339(), "payload": payload,
+            "recipient": bridge.did(), "issuedAt": crate::bridge::now_rfc3339(), "payload": payload,
         });
         forged = other.sign(&forged).await.unwrap();
         forged["issuer"] = json!(vtc.did());
@@ -811,7 +811,7 @@ mod tests {
             .sign_with_purpose(
                 &json!({
                     "id": new_id(), "type": JOB_TYPE, "issuer": vtc.did(),
-                    "recipient": bridge.did(), "issuedAt": chrono::Utc::now().to_rfc3339(),
+                    "recipient": bridge.did(), "issuedAt": crate::bridge::now_rfc3339(),
                     "payload": {"jobId": "j", "namespace": "n", "kind": "inspect"},
                 }),
                 "assertionMethod",

@@ -75,9 +75,9 @@ struct CommentJson {
 
 /// RFC 3339 (`2026-10-07T15:12:02Z`) → Unix seconds.
 fn unix_seconds(s: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(s)
+    affinidi_time::parse_rfc3339(s)
         .ok()
-        .map(|t| t.timestamp())
+        .map(affinidi_time::unix_seconds)
 }
 
 impl GitHubForge {
@@ -245,6 +245,23 @@ mod tests {
     #[test]
     fn github_timestamps_parse() {
         assert_eq!(unix_seconds("1970-01-01T00:01:00Z"), Some(60));
+        assert_eq!(unix_seconds("not a time"), None);
+    }
+
+    /// RFC 3339 → unix seconds as chrono's `parse_from_rfc3339(..).timestamp()`
+    /// gave it (expected values from chrono 0.4.46): any offset, a fraction
+    /// rounds toward the earlier second, a leap second reads as :59.
+    #[test]
+    fn unix_seconds_matches_chrono() {
+        assert_eq!(unix_seconds("2026-10-07T15:12:02Z"), Some(1_791_385_922));
+        assert_eq!(
+            unix_seconds("2026-10-07T20:42:02+05:30"),
+            Some(1_791_385_922)
+        );
+        assert_eq!(unix_seconds("2026-10-07t15:12:02z"), Some(1_791_385_922));
+        assert_eq!(unix_seconds("1969-12-31T23:59:59.5Z"), Some(-1));
+        assert_eq!(unix_seconds("2016-12-31T23:59:60Z"), Some(1_483_228_799));
+        assert_eq!(unix_seconds("2026-10-07T15:12:02"), None);
         assert_eq!(unix_seconds("not a time"), None);
     }
 }

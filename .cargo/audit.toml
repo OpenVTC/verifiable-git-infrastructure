@@ -46,11 +46,11 @@ ignore = [
     "RUSTSEC-2026-0387",
     # RUSTSEC-2026-0543, `chrono` unmaintained (chronotope/chrono#1768).
     # Status only: no vulnerability is reported, every version is affected
-    # and there is no fixed release. The workspace uses chrono directly
-    # (did-git-sign, verify-trust, vgi-bridge, vgi-forge-github) and it
-    # arrives again through the affinidi-tdk stack, so it cannot leave the
-    # graph from this repo alone. Drop when this workspace and affinidi-tdk-rs
-    # have migrated to `jiff` or `time`.
+    # and there is no fixed release. No crate here uses chrono directly any
+    # more (time is `affinidi-time` on `SystemTime`); it arrives only through
+    # trql-client 0.32 and the trust-tasks-rs 0.41 line it pins (the
+    # `trust-tasks-trql` alias). Drop when a trql-client on a chrono-free
+    # trust-tasks-rs is released and this workspace takes it.
     "RUSTSEC-2026-0543",
     # RUSTSEC-2026-0542, `humantime` marked unmaintained because chrono is.
     # Status only, no vulnerability; humantime 2.4.0 has no dependencies, so

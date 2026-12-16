@@ -242,7 +242,7 @@ impl MemoryAppState {
 
     /// Put `value` at `key` as someone else would (no precondition).
     pub fn put_as_other(&self, key: &str, value: Value) -> u64 {
-        self.put_as_other_at(key, value, chrono::Utc::now().timestamp())
+        self.put_as_other_at(key, value, crate::bridge::now())
     }
 
     /// [`MemoryAppState::put_as_other`], applied at `updated_at` by this
@@ -368,7 +368,7 @@ impl AppState for MemoryAppState {
         g.0 += 1;
         let v = g.0;
         g.1.insert(key.to_string(), (v, Some(value)));
-        self.stamp(key, chrono::Utc::now().timestamp());
+        self.stamp(key, crate::bridge::now());
         *self
             .puts
             .lock()
@@ -393,7 +393,7 @@ impl AppState for MemoryAppState {
         g.0 += 1;
         let v = g.0;
         g.1.insert(key.to_string(), (v, None));
-        self.stamp(key, chrono::Utc::now().timestamp());
+        self.stamp(key, crate::bridge::now());
         Ok(Some(v))
     }
 }
@@ -510,7 +510,7 @@ impl Lease {
     pub async fn acquire(remote: &dyn AppState, holder: &str, wait: Duration) -> Result<Lease> {
         let deadline = tokio::time::Instant::now() + wait;
         loop {
-            let now = chrono::Utc::now().timestamp();
+            let now = crate::bridge::now();
             let current = remote.get(LEASE_KEY).await?;
             let expected = match &current {
                 None => Some(0),
@@ -575,7 +575,7 @@ impl Lease {
             bail!("the app-state lease ran out before this pass finished; it is taken again");
         }
         let sent = tokio::time::Instant::now();
-        let until = chrono::Utc::now().timestamp() + LEASE_TTL_SECS;
+        let until = crate::bridge::now() + LEASE_TTL_SECS;
         let v = remote
             .put(
                 LEASE_KEY,
@@ -1496,7 +1496,7 @@ mod tests {
             .unwrap();
         remote.put_as_other(
             LEASE_KEY,
-            json!({ "holder": "alive", "until": chrono::Utc::now().timestamp() + 60 }),
+            json!({ "holder": "alive", "until": crate::bridge::now() + 60 }),
         );
         assert!(
             Lease::acquire(&remote, "me", Duration::from_millis(300))
@@ -1511,7 +1511,7 @@ mod tests {
     #[tokio::test]
     async fn a_lease_lasts_one_ttl_past_the_vtas_time_whatever_its_holder_claims() {
         let remote = MemoryAppState::new();
-        let now = chrono::Utc::now().timestamp();
+        let now = crate::bridge::now();
         let forever = json!({ "holder": "greedy", "until": now + 1_000_000_000 });
         // Written just now: held, for now.
         remote.put_as_other_at(LEASE_KEY, forever.clone(), now);

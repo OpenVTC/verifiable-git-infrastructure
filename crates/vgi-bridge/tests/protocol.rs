@@ -124,7 +124,7 @@ async fn jobs_from_anyone_but_the_configured_vtc_are_refused_and_not_recorded() 
     let mut doc = json!({
         "id": vgi_bridge::wire::new_id(), "type": JOB,
         "issuer": stranger.did(), "recipient": w.bridge.did(),
-        "issuedAt": chrono::Utc::now().to_rfc3339(), "payload": inspect_job("job_x"),
+        "issuedAt": affinidi_time::format_rfc3339(affinidi_time::now()).unwrap(), "payload": inspect_job("job_x"),
     });
     doc = stranger.sign(&doc).await.unwrap();
     w.bridge

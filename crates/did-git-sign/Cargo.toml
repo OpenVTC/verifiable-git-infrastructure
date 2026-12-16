@@ -65,7 +65,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 dialoguer = { workspace = true }
 sysinfo = { workspace = true }
-chrono = { workspace = true }
+affinidi-time = { workspace = true }
 hex = { workspace = true }
 
 # The kernel keyring: did-git-sign <= 0.18.1 kept its credentials here on Linux.

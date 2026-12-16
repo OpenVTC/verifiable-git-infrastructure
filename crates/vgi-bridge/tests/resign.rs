@@ -325,7 +325,12 @@ async fn mount_pr(
 }
 
 fn push_event(before: &str, after: &str, sender: (&str, u64)) -> Value {
-    push_event_at(before, after, sender, chrono::Utc::now().timestamp())
+    push_event_at(
+        before,
+        after,
+        sender,
+        affinidi_time::unix_seconds(affinidi_time::now()),
+    )
 }
 
 /// A push GitHub built at `pushed_at` (Unix seconds).
@@ -977,7 +982,7 @@ async fn an_old_creation_delivery_does_not_reset_the_record() {
     let remote = Remote::new(2);
     let w = resign_world(&remote, true).await;
     mount_github(&w, &remote, remote.head(), DEPENDABOT).await;
-    let now = chrono::Utc::now().timestamp();
+    let now = affinidi_time::unix_seconds(affinidi_time::now());
     let (c0, c1) = (&remote.commits[0], &remote.commits[1]);
     post_webhook(
         &w,
