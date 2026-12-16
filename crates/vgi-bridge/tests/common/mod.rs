@@ -17,7 +17,6 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use chrono::Utc;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -544,7 +543,7 @@ impl World {
             "threadId": thread.unwrap_or(&id),
             "issuer": self.vtc.did(),
             "recipient": self.bridge.did(),
-            "issuedAt": Utc::now().to_rfc3339(),
+            "issuedAt": affinidi_time::format_rfc3339(affinidi_time::now()).unwrap(),
             "payload": payload,
         });
         doc = self.vtc.sign(&doc).await.unwrap();

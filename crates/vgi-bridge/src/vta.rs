@@ -411,7 +411,7 @@ pub async fn refresh_once(
     cfg: &VtaConfig,
     docs: &dyn DidDocuments,
 ) -> Result<bool> {
-    refresh_once_at(bridge, session, cfg, docs, chrono::Utc::now().timestamp()).await
+    refresh_once_at(bridge, session, cfg, docs, crate::bridge::now()).await
 }
 
 /// [`refresh_once`] as of `now` (Unix seconds).
@@ -654,7 +654,7 @@ pub async fn refresh_keys(
                 continue;
             }
         };
-        let due = SigningPolicy::load(bridge.store(), &cfg, chrono::Utc::now().timestamp())
+        let due = SigningPolicy::load(bridge.store(), &cfg, crate::bridge::now())
             .map(|p| p.switch_due(bridge.identity().signing_key_id()))
             .unwrap_or(false);
         if !forced && !due && now == last {
@@ -980,9 +980,9 @@ impl VtaAppState {
 
 /// An RFC 3339 time as unix seconds (`None` if it is not one).
 fn unix_seconds(t: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(t)
+    affinidi_time::parse_rfc3339(t)
         .ok()
-        .map(|d| d.timestamp())
+        .map(affinidi_time::unix_seconds)
 }
 
 /// One app-state request, given up after [`REQUEST_TIMEOUT`] — well inside
@@ -1219,7 +1219,7 @@ pub async fn setup(
             return r;
         }
     }
-    let policy = SigningPolicy::fresh(cfg, chrono::Utc::now().timestamp());
+    let policy = SigningPolicy::fresh(cfg, crate::bridge::now());
     match session
         .load_identity(cfg.did.as_deref(), docs, None, &policy)
         .await
@@ -1257,7 +1257,7 @@ pub async fn setup(
         )
         .await?;
         let v = remote
-            .put(probe, json!({ "at": chrono::Utc::now().timestamp() }), None)
+            .put(probe, json!({ "at": crate::bridge::now() }), None)
             .await
             .map_err(|e| anyhow!("{e}"));
         let v = match v {
@@ -1544,7 +1544,7 @@ pub(crate) mod testing {
             let mut r = json!({
                 "contextId": self.context, "namespace": NAMESPACE, "key": key,
                 "version": version, "deleted": value.is_none(),
-                "updatedAt": chrono::Utc::now().to_rfc3339(),
+                "updatedAt": crate::bridge::now_rfc3339(),
             });
             if let Some(v) = value {
                 r["value"] = v.clone();
@@ -1599,9 +1599,12 @@ pub(crate) mod testing {
                     for e in bundle["secrets"].as_array().unwrap() {
                         let id = e["keyId"].as_str().unwrap();
                         let (ty, at) = ages[id].clone();
-                        let at = chrono::DateTime::from_timestamp_millis(1_790_000_000_000 + at)
-                            .unwrap()
-                            .to_rfc3339();
+                        let at = crate::bridge::rfc3339_utc_offset(
+                            std::time::UNIX_EPOCH
+                                + std::time::Duration::from_millis(
+                                    u64::try_from(1_790_000_000_000 + at).unwrap(),
+                                ),
+                        );
                         out.push(json!({
                             "keyId": id, "derivationPath": "m/2", "keyType": ty,
                             "status": "active", "publicKey": format!("z{id}"),
@@ -1686,7 +1689,7 @@ pub(crate) mod testing {
                     st.1.insert(key.clone(), (v, Some(p["value"].clone())));
                     Ok(json!({
                         "contextId": self.context, "namespace": NAMESPACE, "key": key,
-                        "version": v, "wasCreated": current.is_none(), "updatedAt": chrono::Utc::now().to_rfc3339(),
+                        "version": v, "wasCreated": current.is_none(), "updatedAt": crate::bridge::now_rfc3339(),
                     }))
                 }
                 u if u == tt::TASK_VTA_APP_STATE_DELETE_1_0 => {
@@ -1736,12 +1739,29 @@ mod tests {
 
     const MEDIATOR: &str = "did:web:mediator.acme-vtc.example";
 
+    /// RFC 3339 → unix seconds as chrono's `parse_from_rfc3339(..).timestamp()`
+    /// gave it (expected values from chrono 0.4.46): any offset, a fraction
+    /// rounds toward the earlier second, a leap second reads as :59.
+    #[test]
+    fn unix_seconds_matches_chrono() {
+        assert_eq!(unix_seconds("2026-10-07T15:12:02Z"), Some(1_791_385_922));
+        assert_eq!(
+            unix_seconds("2026-10-07T20:42:02+05:30"),
+            Some(1_791_385_922)
+        );
+        assert_eq!(unix_seconds("2026-10-07t15:12:02z"), Some(1_791_385_922));
+        assert_eq!(unix_seconds("1969-12-31T23:59:59.5Z"), Some(-1));
+        assert_eq!(unix_seconds("2016-12-31T23:59:60Z"), Some(1_483_228_799));
+        assert_eq!(unix_seconds("2026-10-07T15:12:02"), None);
+        assert_eq!(unix_seconds("not a time"), None);
+    }
+
     /// A signing policy with nothing recorded, as of now, the default horizon.
     fn policy() -> SigningPolicy {
         SigningPolicy {
             first_listed: BTreeMap::new(),
             switch_after: 86_400,
-            now: chrono::Utc::now().timestamp(),
+            now: crate::bridge::now(),
         }
     }
 
@@ -2046,7 +2066,7 @@ version = "v0.5.0"
             let doc = json!({
                 "id": id, "type": "https://trusttasks.org/spec/git-ns/bridge/job/0.1",
                 "threadId": id, "issuer": vtc.did(), "recipient": DID,
-                "issuedAt": chrono::Utc::now().to_rfc3339(),
+                "issuedAt": crate::bridge::now_rfc3339(),
                 "payload": { "jobId": format!("job_{n}"), "namespace": "ns_unknown",
                              "kind": "inspect", "repo": "github.com/acme/widgets" },
             });

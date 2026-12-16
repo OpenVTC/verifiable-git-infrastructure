@@ -209,7 +209,7 @@ async fn a_posted_check_on_a_managed_repository_is_reported_in_ext() {
     assert_eq!(report["lastCheck"]["sha"], repo.head());
     assert_eq!(report["lastCheck"]["conclusion"], "success");
     let at = report["lastCheck"]["at"].as_str().unwrap();
-    assert!(chrono::DateTime::parse_from_rfc3339(at).is_ok(), "{at}");
+    assert!(affinidi_time::parse_rfc3339(at).is_ok(), "{at}");
     assert_eq!(
         report.as_object().unwrap().len(),
         2,

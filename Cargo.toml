@@ -507,7 +507,9 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 dialoguer = { version = "0.12", features = ["password"] }
 sysinfo = "0.40"
-chrono = "0.4"
+# RFC 3339 and unix-seconds time on `std::time::SystemTime`, the same crate
+# the affinidi-tdk stack keeps its own boundary on (it replaced chrono here).
+affinidi-time = "0.1.2"
 hex = "0.4"
 # Message ids for the registry queries verify-trust sends over a mediator.
 uuid = { version = "1", features = ["v4"] }

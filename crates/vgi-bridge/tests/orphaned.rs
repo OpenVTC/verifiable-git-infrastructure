@@ -23,7 +23,7 @@ fn ns(w: &World, id: &str) -> Option<NamespaceRecord> {
 }
 
 fn now() -> i64 {
-    chrono::Utc::now().timestamp()
+    affinidi_time::unix_seconds(affinidi_time::now())
 }
 
 /// The VTC's refusal of document `thread` with `code`, signed by the VTC.
@@ -101,7 +101,7 @@ async fn only_a_verified_unknown_namespace_answer_to_its_event_orphans_a_namespa
         "threadId": thread,
         "issuer": stranger.did(),
         "recipient": w.bridge.did(),
-        "issuedAt": chrono::Utc::now().to_rfc3339(),
+        "issuedAt": affinidi_time::format_rfc3339(affinidi_time::now()).unwrap(),
         "payload": { "code": "git-ns:unknownNamespace" },
     });
     forged = stranger.sign(&forged).await.unwrap();

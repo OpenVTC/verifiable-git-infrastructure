@@ -13,7 +13,6 @@ use std::sync::Arc;
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use chrono::{TimeZone, Utc};
 use serde_json::{Value, json};
 use vgi_forge::{
     BindCallback, BindRequest, BindStep, ForgeAccount, ForgeError, LinkCallback, LinkStep,
@@ -39,11 +38,13 @@ fn device_secret(state: &str) -> String {
     format!("pending/{state}/device")
 }
 
+/// `unix` seconds as RFC 3339 in whole seconds with `Z`
+/// (`2026-10-07T15:12:02Z`); a time RFC 3339 cannot write falls back to now.
 pub(crate) fn rfc3339(unix: i64) -> String {
-    Utc.timestamp_opt(unix, 0)
-        .single()
-        .unwrap_or_else(Utc::now)
-        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    affinidi_time::from_unix_seconds(unix)
+        .and_then(|t| affinidi_time::format_rfc3339_secs(t).ok())
+        .or_else(|| affinidi_time::format_rfc3339_secs(affinidi_time::now()).ok())
+        .unwrap_or_default()
 }
 
 /// The job response's `next`, checked against the generated type (an
@@ -890,6 +891,20 @@ pub(crate) async fn rotate_forgejo_tokens(bridge: &Bridge) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `expiresAt` keeps chrono's `SecondsFormat::Secs` + `Z` form; the
+    /// expected strings were produced by chrono 0.4.46. A time RFC 3339
+    /// cannot write falls back to now instead of panicking.
+    #[test]
+    fn rfc3339_keeps_the_chrono_form() {
+        assert_eq!(rfc3339(1_790_000_000), "2026-09-21T14:13:20Z");
+        assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
+        assert_eq!(rfc3339(-1), "1969-12-31T23:59:59Z");
+        for out_of_range in [i64::MAX, i64::MIN, 400_000_000_000] {
+            let now = rfc3339(out_of_range);
+            assert!(affinidi_time::parse_rfc3339(&now).is_ok(), "{now}");
+        }
+    }
 
     #[test]
     fn escapes_what_breaks_out_of_an_attribute() {

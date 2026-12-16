@@ -155,7 +155,7 @@ pub fn evaluate(
     let buffer_sha256 = hex::encode(hasher.finalize());
 
     AuditEntry {
-        timestamp_utc: chrono::Utc::now().to_rfc3339(),
+        timestamp_utc: rfc3339_utc_offset(affinidi_time::now()),
         action: "sign",
         allowed,
         parent_pid,
@@ -164,6 +164,20 @@ pub fn evaluate(
         buffer_path: buffer_path.map(|p| p.display().to_string()),
         buffer_sha256,
         bypass,
+    }
+}
+
+/// `time` as RFC 3339 with a `+00:00` offset and as many fractional digits
+/// as it needs, byte for byte what chrono's `DateTime<Utc>::to_rfc3339`
+/// wrote, so audit-log lines keep one form across the migration. A clock
+/// outside years 0000..=9999 gives an empty string rather than a panic.
+fn rfc3339_utc_offset(time: std::time::SystemTime) -> String {
+    match affinidi_time::format_rfc3339(time) {
+        Ok(text) => match text.strip_suffix('Z') {
+            Some(base) => format!("{base}+00:00"),
+            None => text,
+        },
+        Err(_) => String::new(),
     }
 }
 
@@ -243,6 +257,49 @@ fn parent_process_info() -> (Option<u32>, Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Audit-log timestamps keep the form chrono's `to_rfc3339` wrote:
+    /// `+00:00`, and only the fractional digits the instant needs. The
+    /// expected strings were produced by chrono 0.4.46.
+    #[test]
+    fn audit_timestamps_keep_the_chrono_form() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let at = |secs: u64, nanos: u32| UNIX_EPOCH + Duration::new(secs, nanos);
+        let cases = [
+            (at(1_790_000_000, 0), "2026-09-21T14:13:20+00:00"),
+            (
+                at(1_790_000_000, 500_000_000),
+                "2026-09-21T14:13:20.500+00:00",
+            ),
+            (
+                at(1_790_000_000, 123_456_000),
+                "2026-09-21T14:13:20.123456+00:00",
+            ),
+            (
+                at(1_790_000_000, 123_456_789),
+                "2026-09-21T14:13:20.123456789+00:00",
+            ),
+            (at(0, 0), "1970-01-01T00:00:00+00:00"),
+            (
+                UNIX_EPOCH - Duration::from_millis(500),
+                "1969-12-31T23:59:59.500+00:00",
+            ),
+        ];
+        for (time, chrono_wrote) in cases {
+            assert_eq!(rfc3339_utc_offset(time), chrono_wrote);
+        }
+        // An instant RFC 3339 cannot write is an empty stamp, not a panic.
+        let far = UNIX_EPOCH + Duration::from_secs(400_000_000_000);
+        assert_eq!(rfc3339_utc_offset(far), "");
+    }
+
+    #[test]
+    fn a_new_audit_entry_is_stamped_in_the_chrono_form() {
+        let entry = evaluate("git", None, b"buffer");
+        let ts = &entry.timestamp_utc;
+        assert!(ts.ends_with("+00:00"), "{ts}");
+        assert!(affinidi_time::parse_rfc3339(ts).is_ok(), "{ts}");
+    }
 
     #[test]
     fn git_and_its_subcommand_binaries_may_sign() {
