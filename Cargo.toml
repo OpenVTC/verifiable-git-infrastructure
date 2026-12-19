@@ -503,7 +503,7 @@ zeroize = "1.9"
 dirs = "7.0"
 base64 = "0.23"
 ed25519-dalek = "3.0"
-ssh-key = { version = "0.6", features = ["ed25519", "crypto"] }
+ssh-key = { version = "0.7", features = ["ed25519", "crypto"] }
 sha2 = "0.11"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
