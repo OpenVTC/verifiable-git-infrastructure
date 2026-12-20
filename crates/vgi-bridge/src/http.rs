@@ -2,7 +2,7 @@
 //!
 //! | Route | Who calls it |
 //! |---|---|
-//! | `GET  /healthz` | the orchestrator (503 on a VTA state conflict, or state not reaching the VTA) |
+//! | `GET  /healthz` | the orchestrator (503 on a VTA state conflict, state not reaching the VTA, or a VTA session that stays broken) |
 //! | `GET  /github/{host}/{owner}/register?state=` | the admin of `owner`, from the URL the bridge logs (manifest flow) |
 //! | `GET  /github/{host}/{owner}/registered?code=&state=` | GitHub, after `owner`'s App is registered |
 //! | `GET  /github/{host}/{owner}/setup?installation_id=&setup_action=&state=` | GitHub, after `owner`'s App is installed (bind) |
@@ -53,10 +53,15 @@ pub fn router(bridge: Arc<Bridge>) -> Router {
 }
 
 /// `ok`, or 503 when the bridge must not be left to run unattended: in VTA
-/// mode, someone else wrote its state (the mirror stopped, fail closed), or
-/// its state has not reached the VTA for a while ([`crate::appstate::Mirror::health`]).
+/// mode, someone else wrote its state (the mirror stopped, fail closed), its
+/// state has not reached the VTA for a while ([`crate::appstate::Mirror::health`]),
+/// or its VTA session has stayed broken through its reconnects
+/// ([`Bridge::vta_session_health`]).
 async fn healthz(State(bridge): State<Arc<Bridge>>) -> Response {
     if let Some(Err(why)) = bridge.store.mirror().map(|m| m.health()) {
+        return (StatusCode::SERVICE_UNAVAILABLE, why).into_response();
+    }
+    if let Err(why) = bridge.vta_session_health() {
         return (StatusCode::SERVICE_UNAVAILABLE, why).into_response();
     }
     "ok".into_response()
