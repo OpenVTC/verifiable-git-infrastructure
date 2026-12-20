@@ -137,6 +137,9 @@ pub struct Bridge {
     /// Raised by a send that succeeded after sends failed, for
     /// [`Bridge::background`] to run [`Bridge::link_up`].
     pub(crate) link_recovered: tokio::sync::Notify,
+    /// VTA mode: since when, and why, the VTA session has been failing
+    /// ([`Bridge::vta_session_health`]). `None` while it works.
+    vta_failing: std::sync::Mutex<Option<(tokio::time::Instant, String)>>,
     #[cfg(feature = "forge-github")]
     pub(crate) checks: crate::checks::CheckRunner,
     #[cfg(feature = "forge-github")]
@@ -208,7 +211,51 @@ impl JobRefusal {
     }
 }
 
+/// How long the VTA session may stay broken before the bridge reports itself
+/// unhealthy: long enough for a reconnect or two to bring it back, short
+/// enough that a bridge that cannot take up a key rotation is not left
+/// unattended for days.
+pub(crate) const VTA_SESSION_GRACE: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
 impl Bridge {
+    /// The VTA session answered: it is healthy.
+    pub(crate) fn vta_session_ok(&self) {
+        *self.vta_failing.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
+    /// The VTA session failed with `why`; it has been failing since the
+    /// first such call after it last answered.
+    pub(crate) fn vta_session_failing(&self, why: String) {
+        let mut f = self.vta_failing.lock().unwrap_or_else(|p| p.into_inner());
+        let since = f
+            .as_ref()
+            .map_or_else(tokio::time::Instant::now, |(s, _)| *s);
+        *f = Some((since, why));
+    }
+
+    /// `Err` once the VTA session has failed for [`VTA_SESSION_GRACE`]: the
+    /// bridge serves jobs, but it can neither take up a key rotation nor
+    /// reach its state in the VTA.
+    pub fn vta_session_health(&self) -> std::result::Result<(), String> {
+        self.vta_session_health_at(tokio::time::Instant::now())
+    }
+
+    /// [`Bridge::vta_session_health`] at `now`.
+    pub(crate) fn vta_session_health_at(
+        &self,
+        now: tokio::time::Instant,
+    ) -> std::result::Result<(), String> {
+        match &*self.vta_failing.lock().unwrap_or_else(|p| p.into_inner()) {
+            Some((since, why)) if now.saturating_duration_since(*since) >= VTA_SESSION_GRACE => {
+                Err(format!(
+                    "the VTA session has been failing for {}s ({why})",
+                    now.saturating_duration_since(*since).as_secs()
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Assemble a bridge. Call [`Bridge::restore`] before taking traffic.
     pub fn new(parts: BridgeParts) -> Arc<Self> {
         let checker = DocChecker::new(
@@ -234,6 +281,7 @@ impl Bridge {
             ns_locks: Mutex::new(BTreeMap::new()),
             link_down: std::sync::atomic::AtomicBool::new(false),
             link_recovered: tokio::sync::Notify::new(),
+            vta_failing: std::sync::Mutex::new(None),
             #[cfg(feature = "forge-github")]
             checks,
             #[cfg(feature = "forge-github")]

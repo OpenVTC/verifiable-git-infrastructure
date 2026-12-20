@@ -122,11 +122,46 @@ fn url_is_secure(url: &str) -> bool {
 }
 
 /// An authenticated session with the VTA, in the bridge's context.
+///
+/// Clones share one connection, and [`Session::reconnect`] replaces it for
+/// every clone (the key refresh, the app-state mirror): each request takes
+/// the current client ([`Session::client`]), so none holds on to a dead one.
 #[derive(Clone)]
 pub struct Session {
-    client: VtaClient,
+    client: Arc<std::sync::RwLock<VtaClient>>,
     context: String,
+    /// How to connect again; `None` for a session over a client handed in
+    /// ([`Session::from_client`]), which cannot.
+    redial: Option<Arc<Redial>>,
 }
+
+/// What a [`Session`] needs to connect again, and when it next may.
+///
+/// The credential stays in memory for as long as the session can reconnect.
+/// That adds no exposure: the live client holds the same private key to
+/// authenticate with, for as long as the bridge runs. It is wiped on drop.
+struct Redial {
+    cfg: VtaConfig,
+    cred: CredentialBundle,
+    /// One reconnect at a time, across clones.
+    one: tokio::sync::Mutex<()>,
+    /// The old connection is shut down and no new one is up yet: the next
+    /// check must reconnect whatever the breaker says.
+    down: std::sync::atomic::AtomicBool,
+    /// When the next reconnect may start, and the wait after that one.
+    backoff: std::sync::Mutex<(tokio::time::Instant, Duration)>,
+}
+
+impl Drop for Redial {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.cred.private_key_multibase);
+    }
+}
+
+/// The first wait between reconnects that did not bring replies back, and
+/// the most it doubles to.
+const REDIAL_MIN: Duration = Duration::from_secs(60);
+const REDIAL_MAX: Duration = Duration::from_secs(30 * 60);
 
 impl std::fmt::Debug for Session {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -141,8 +176,9 @@ impl Session {
     /// loopback one).
     pub fn from_client(client: VtaClient, context: impl Into<String>) -> Self {
         Session {
-            client,
+            client: Arc::new(std::sync::RwLock::new(client)),
             context: context.into(),
+            redial: None,
         }
     }
 
@@ -158,6 +194,25 @@ impl Session {
     /// equally end-to-end channel, and a bridge that cannot fetch its keys
     /// cannot run at all.
     pub async fn connect(cfg: &VtaConfig, cred: &CredentialBundle) -> Result<Self> {
+        let client = Self::connect_client(cfg, cred).await?;
+        Ok(Session::from_client(client, cfg.context.clone()).with_redial(cfg, cred))
+    }
+
+    /// This session, able to [`reconnect`](Session::reconnect) with `cfg` and
+    /// `cred`.
+    fn with_redial(mut self, cfg: &VtaConfig, cred: &CredentialBundle) -> Self {
+        self.redial = Some(Arc::new(Redial {
+            cfg: cfg.clone(),
+            cred: cred.clone(),
+            one: tokio::sync::Mutex::new(()),
+            down: std::sync::atomic::AtomicBool::new(false),
+            backoff: std::sync::Mutex::new((tokio::time::Instant::now(), REDIAL_MIN)),
+        }));
+        self
+    }
+
+    /// [`Session::connect`]'s connection, without the session around it.
+    async fn connect_client(cfg: &VtaConfig, cred: &CredentialBundle) -> Result<VtaClient> {
         let mediator = cfg
             .mediator_did
             .as_deref()
@@ -184,7 +239,7 @@ impl Session {
             {
                 Ok(client) => {
                     tracing::info!(tsp_mediator = %tsp_mediator, "reached the VTA over TSP");
-                    return Ok(Session::from_client(client, cfg.context.clone()));
+                    return Ok(client);
                 }
                 // Only the TSP leg's failure is retried over DIDComm: a
                 // DIDComm or authentication failure would fail the same way
@@ -206,7 +261,7 @@ impl Session {
         })
         .await
         .map_err(|e| anyhow!("authenticating to the VTA as `{}`: {e}", cred.did))?;
-        Ok(Session::from_client(connected.client, cfg.context.clone()))
+        Ok(connected.client)
     }
 
     /// [`Session::connect`], retried with capped backoff for up to
@@ -237,14 +292,100 @@ impl Session {
         &self.context
     }
 
-    /// The client.
-    pub fn client(&self) -> &VtaClient {
-        &self.client
+    /// The current client. Take it per request: a [`Session::reconnect`]
+    /// replaces it.
+    pub fn client(&self) -> VtaClient {
+        self.client
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Close the session (a mediator session holds a mediator slot).
     pub async fn shutdown(&self) {
-        self.client.shutdown().await;
+        self.client().shutdown().await;
+    }
+
+    /// Whether this session must reconnect: replies from the VTA have stopped
+    /// reaching it (vta-sdk's breaker is open — every request since has
+    /// failed at once, and nothing more is queued for an inbox that is not
+    /// being collected), or a reconnect shut the old connection down and did
+    /// not bring a new one up. Requests cannot recover either; only a new
+    /// connection can.
+    pub fn needs_reconnect(&self) -> bool {
+        self.redial
+            .as_ref()
+            .is_some_and(|r| r.down.load(std::sync::atomic::Ordering::Acquire))
+            || self.client().receive_health().replies_not_arriving()
+    }
+
+    /// Whether a reconnect may start now: the first at once, then each after
+    /// a wait that doubles from [`REDIAL_MIN`] to [`REDIAL_MAX`] until replies
+    /// come back ([`Session::replies_arriving`] resets it). Always `false`
+    /// for a session that cannot reconnect.
+    pub fn reconnect_due(&self) -> bool {
+        self.reconnect_due_at(tokio::time::Instant::now())
+    }
+
+    /// [`Session::reconnect_due`] at `now`.
+    fn reconnect_due_at(&self, now: tokio::time::Instant) -> bool {
+        self.redial.as_ref().is_some_and(|r| {
+            now >= r
+                .backoff
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0
+        })
+    }
+
+    /// Replies are arriving again: the next reconnect, if one is ever needed,
+    /// may start at once.
+    pub fn replies_arriving(&self) {
+        if let Some(r) = &self.redial {
+            *r.backoff
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                (tokio::time::Instant::now(), REDIAL_MIN);
+        }
+    }
+
+    /// Replace the connection with a new one, for every clone. The old one is
+    /// shut down **first**: the mediator holds one websocket per DID, and a
+    /// new session beside the old would duel it for the slot. If the new one
+    /// then fails, the session stays down ([`Session::needs_reconnect`]) and
+    /// the next due check tries again.
+    pub async fn reconnect(&self) -> Result<()> {
+        let redial = self
+            .redial
+            .as_ref()
+            .context("this VTA session was handed a client and cannot reconnect")?;
+        let _one = redial.one.lock().await;
+        {
+            let mut b = redial
+                .backoff
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let wait = b.1;
+            *b = (
+                tokio::time::Instant::now() + wait,
+                (wait * 2).min(REDIAL_MAX),
+            );
+        }
+        if !redial.down.load(std::sync::atomic::Ordering::Acquire) {
+            self.client().shutdown().await;
+            redial
+                .down
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+        let fresh = Self::connect_client(&redial.cfg, &redial.cred).await?;
+        *self
+            .client
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = fresh;
+        redial
+            .down
+            .store(false, std::sync::atomic::Ordering::Release);
+        Ok(())
     }
 
     /// The bridge's identity: its context's DID, and the keys of it the
@@ -265,7 +406,7 @@ impl Session {
         policy: &SigningPolicy,
     ) -> Result<(BridgeIdentity, SigningPolicy)> {
         let mut bundle = self
-            .client
+            .client()
             .fetch_did_secrets_bundle(&self.context)
             .await
             .map_err(|e| explain(e, &self.context, "fetching the bridge's keys"))?;
@@ -287,7 +428,7 @@ impl Session {
     /// VTA's backups and recoverable from its mnemonic, so a restored VTA
     /// still opens them.
     pub async fn sealing_key(&self, create: bool) -> Result<MasterKey> {
-        let listed = active_keys(&self.client, &self.context).await?;
+        let listed = active_keys(&self.client(), &self.context).await?;
         let labelled: Vec<String> = listed
             .iter()
             .filter(|k| {
@@ -317,7 +458,7 @@ impl Session {
                 req.label = Some(SEAL_KEY_LABEL.into());
                 req.context_id = Some(self.context.clone());
                 let created =
-                    self.client.create_key(req).await.map_err(|e| {
+                    self.client().create_key(req).await.map_err(|e| {
                         explain(e, &self.context, "creating the bridge's sealing key")
                     })?;
                 tracing::info!(key = %created.key_id, "created the key the bridge seals its secrets in the VTA with");
@@ -329,7 +470,7 @@ impl Session {
             ),
         };
         let mut secret = self
-            .client
+            .client()
             .get_key_secret(&key_id)
             .await
             .map_err(|e| explain(e, &self.context, "fetching the bridge's sealing key"))?;
@@ -344,7 +485,7 @@ impl Session {
     /// The contexts this credential can see (setup's isolation check).
     pub async fn visible_contexts(&self) -> Result<Vec<String>> {
         let list = self
-            .client
+            .client()
             .list_contexts()
             .await
             .map_err(|e| anyhow!("listing contexts: {e}"))?;
@@ -354,7 +495,7 @@ impl Session {
     /// The context's DID, as the VTA records it.
     pub async fn context_did(&self) -> Result<Option<String>> {
         let ctx = self
-            .client
+            .client()
             .get_context(&self.context)
             .await
             .map_err(|e| explain(e, &self.context, "reading the context"))?;
@@ -570,7 +711,7 @@ async fn fingerprint(
     did: &str,
     docs: &dyn DidDocuments,
 ) -> Result<(Vec<(String, String)>, Listed)> {
-    let listed = active_keys(&session.client, &session.context).await?;
+    let listed = active_keys(&session.client(), &session.context).await?;
     let mut keys: Vec<(String, String)> = listed
         .into_iter()
         .filter_map(|k| Some((key_id_of(did, &k.key_id)?, k.public_key)))
@@ -587,7 +728,7 @@ fn unix_millis(t: std::time::SystemTime) -> i64 {
 
 /// When each of the DID's keys was created in the VTA (for "newest").
 async fn key_ages(session: &Session, did: &str) -> Result<BTreeMap<String, i64>> {
-    let listed = active_keys(&session.client, &session.context).await?;
+    let listed = active_keys(&session.client(), &session.context).await?;
     Ok(listed
         .into_iter()
         .filter_map(|k| Some((key_id_of(did, &k.key_id)?, unix_millis(k.created_at))))
@@ -613,6 +754,12 @@ fn key_id_of(did: &str, record_key_id: &str) -> Option<String> {
 /// either changed — so the VTA's audit log shows an export per rotation
 /// step, not per minute. SIGHUP re-fetches at once. A failed check keeps
 /// the keys in service and tries again at the next tick.
+///
+/// This is also what keeps the VTA session alive: when replies stop
+/// reaching it ([`Session::needs_reconnect`]) no request can succeed again,
+/// so it reconnects, with backoff, rather than send into a dead inbox every
+/// tick. The bridge's health ([`crate::Bridge::vta_session_health`]) reports
+/// a session that stays broken.
 pub async fn refresh_keys(
     bridge: Arc<crate::Bridge>,
     session: Session,
@@ -647,10 +794,31 @@ pub async fn refresh_keys(
             }
             _ = stop.changed() => return,
         };
+        if session.needs_reconnect() {
+            if !session.reconnect_due() {
+                continue;
+            }
+            tracing::warn!(
+                "replies from the VTA are not reaching the bridge's session; reconnecting it"
+            );
+            match session.reconnect().await {
+                Ok(()) => tracing::info!("reconnected to the VTA"),
+                Err(e) => {
+                    tracing::warn!(error = %e, "could not reconnect to the VTA; trying again later");
+                    bridge.vta_session_failing(format!("reconnecting to the VTA failed: {e:#}"));
+                    continue;
+                }
+            }
+        }
         let now = match fingerprint(&session, bridge.did(), docs.as_ref()).await {
-            Ok(k) => Some(k),
+            Ok(k) => {
+                session.replies_arriving();
+                bridge.vta_session_ok();
+                Some(k)
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "could not check for rotated keys; the current ones stay in service");
+                bridge.vta_session_failing(format!("checking for rotated keys failed: {e:#}"));
                 continue;
             }
         };
@@ -896,7 +1064,8 @@ fn explain(e: VtaError, context: &str, doing: &str) -> anyhow::Error {
 
 /// The context's `vta/app-state`, as the bridge's [`AppState`].
 pub struct VtaAppState {
-    client: VtaClient,
+    /// The session, not its client: a reconnect replaces the client.
+    session: Session,
     context: String,
 }
 
@@ -904,7 +1073,7 @@ impl VtaAppState {
     /// Over `session`'s client and context.
     pub fn new(session: &Session) -> Self {
         VtaAppState {
-            client: session.client.clone(),
+            session: session.clone(),
             context: session.context.clone(),
         }
     }
@@ -923,7 +1092,8 @@ impl VtaAppState {
         loop {
             let v = bounded(async {
                 if feed {
-                    self.client
+                    self.session
+                        .client()
                         .app_state_changes_since(
                             &self.context,
                             NAMESPACE,
@@ -935,7 +1105,8 @@ impl VtaAppState {
                         )
                         .await
                 } else {
-                    self.client
+                    self.session
+                        .client()
                         .app_state_list(
                             &self.context,
                             Some(NAMESPACE),
@@ -1025,7 +1196,8 @@ impl AppState for VtaAppState {
 
     async fn get(&self, key: &str) -> Result<Option<Record>> {
         match bounded(
-            self.client
+            self.session
+                .client()
                 .app_state_get(&self.context, NAMESPACE, key, false),
         )
         .await
@@ -1055,10 +1227,13 @@ impl AppState for VtaAppState {
         value: Value,
         expected: Option<u64>,
     ) -> std::result::Result<u64, PutError> {
-        match bounded(
-            self.client
-                .app_state_put(&self.context, NAMESPACE, key, value, expected),
-        )
+        match bounded(self.session.client().app_state_put(
+            &self.context,
+            NAMESPACE,
+            key,
+            value,
+            expected,
+        ))
         .await
         {
             Ok(v) => {
@@ -1082,10 +1257,12 @@ impl AppState for VtaAppState {
     ) -> std::result::Result<Option<u64>, PutError> {
         // `Some(0)` is never a valid delete precondition.
         let expected = expected.filter(|v| *v > 0);
-        match bounded(
-            self.client
-                .app_state_delete(&self.context, NAMESPACE, key, expected),
-        )
+        match bounded(self.session.client().app_state_delete(
+            &self.context,
+            NAMESPACE,
+            key,
+            expected,
+        ))
         .await
         {
             Ok(v) => Ok(serde_json::from_value::<
@@ -1996,6 +2173,127 @@ mod tests {
         .into_iter()
         .collect();
         trust_tasks_proof::affinidi::Verifier::with_resolver(Arc::new(Published(map)))
+    }
+
+    /// A reconnect shuts the old connection down first (the mediator holds one
+    /// websocket per DID). One that then cannot connect leaves the session
+    /// down — so the next due check reconnects whatever vta-sdk's breaker says
+    /// — and backs off: at once, then after `REDIAL_MIN`, then twice that,
+    /// until replies arrive again.
+    #[tokio::test]
+    async fn a_failed_reconnect_stays_down_and_backs_off() {
+        use super::testing::webvh_bundle_from;
+        let vta = Arc::new(FakeVta::new(
+            "vgi-bridge",
+            &webvh_bundle_from("did:webvh:QmBridge:bridge.acme.example", 0),
+        ));
+        // No `mediator_did`: the connect fails at once, off the network.
+        let cfg: VtaConfig =
+            toml::from_str("context = \"vgi-bridge\"\ncredential_file = \"/x\"").unwrap();
+        let cred = CredentialBundle {
+            did: "did:key:z6MkCredential".into(),
+            private_key_multibase: "z-not-a-key".into(),
+            vta_did: "did:key:z6MkVta".into(),
+            vta_url: None,
+        };
+        let session = vta.session().with_redial(&cfg, &cred);
+        let other = session.clone();
+
+        assert!(!session.needs_reconnect(), "a working session");
+        let t0 = tokio::time::Instant::now();
+        assert!(
+            session.reconnect_due_at(t0),
+            "the first reconnect may start at once"
+        );
+        assert!(session.reconnect().await.is_err());
+        assert!(
+            other.needs_reconnect(),
+            "the old connection is gone and no new one is up: every clone must reconnect"
+        );
+        assert!(!session.reconnect_due_at(t0 + REDIAL_MIN / 2));
+        assert!(session.reconnect_due_at(t0 + REDIAL_MIN + Duration::from_secs(1)));
+
+        let t1 = tokio::time::Instant::now();
+        assert!(session.reconnect().await.is_err());
+        assert!(
+            !session.reconnect_due_at(t1 + REDIAL_MIN + Duration::from_secs(1)),
+            "the wait doubles"
+        );
+        assert!(session.reconnect_due_at(t1 + REDIAL_MIN * 2 + Duration::from_secs(1)));
+
+        session.replies_arriving();
+        assert!(
+            session.reconnect_due_at(tokio::time::Instant::now()),
+            "replies arriving reset the backoff"
+        );
+    }
+
+    /// A VTA session that fails is reported only once it has failed for the
+    /// grace period (a reconnect or two may bring it back first), and an
+    /// answer clears it.
+    #[tokio::test]
+    async fn a_broken_vta_session_is_unhealthy_only_after_the_grace() {
+        use crate::bridge::VTA_SESSION_GRACE;
+        use crate::transport::memory::ChannelLink;
+        let (vtc, _) = BridgeIdentity::generate_did_key().unwrap();
+        let (identity, _) = BridgeIdentity::generate_did_key().unwrap();
+        let cfg = crate::config::BridgeConfig::parse(&format!(
+            r#"
+vtc_did = "{}"
+trust_registry_did = "did:webvh:QmReg:registry.acme.example"
+mediator_did = "did:web:mediator.acme.example"
+public_url = "https://bridge.acme.example/"
+[verify_trust]
+action = "OpenVTC/verifiable-git-infrastructure/.github/actions/verify-trust@0123456789abcdef0123456789abcdef01234567"
+version = "v0.5.0"
+"#,
+            vtc.did()
+        ))
+        .unwrap();
+        let (link, _inbox) = ChannelLink::new();
+        let bridge = crate::Bridge::new(crate::BridgeParts::new(
+            cfg,
+            identity,
+            Store::in_memory(MasterKey::generate().unwrap()).unwrap(),
+            crate::registry::Adapters::new(),
+            Arc::new(link),
+            Arc::new(trust_tasks_proof::affinidi::Verifier::for_did_key()),
+        ));
+        let t0 = tokio::time::Instant::now();
+        assert!(bridge.vta_session_health_at(t0).is_ok());
+
+        bridge.vta_session_failing("replies are not arriving".into());
+        // A later failure keeps the first one's start.
+        bridge.vta_session_failing("reconnecting failed".into());
+        assert!(
+            bridge
+                .vta_session_health_at(t0 + VTA_SESSION_GRACE / 2)
+                .is_ok()
+        );
+        let why = bridge
+            .vta_session_health_at(t0 + VTA_SESSION_GRACE + Duration::from_secs(1))
+            .unwrap_err();
+        assert!(why.contains("reconnecting failed"), "{why}");
+
+        bridge.vta_session_ok();
+        assert!(
+            bridge
+                .vta_session_health_at(t0 + VTA_SESSION_GRACE * 2)
+                .is_ok()
+        );
+    }
+
+    /// A session handed a client cannot reconnect, and never asks to.
+    #[tokio::test]
+    async fn a_session_over_a_handed_client_never_reconnects() {
+        use super::testing::webvh_bundle_from;
+        let vta = Arc::new(FakeVta::new(
+            "vgi-bridge",
+            &webvh_bundle_from("did:webvh:QmBridge:bridge.acme.example", 0),
+        ));
+        let session = vta.session();
+        assert!(!session.reconnect_due());
+        assert!(session.reconnect().await.is_err());
     }
 
     /// A rotation, step by step: the bridge holds every key its current DID
