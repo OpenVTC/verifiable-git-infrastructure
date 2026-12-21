@@ -1689,12 +1689,12 @@ mod tests {
     }
 
     fn p256_published(key: &p256::ecdsa::SigningKey) -> PublishedKey {
-        let point = key.verifying_key().to_encoded_point(true);
+        let point = key.verifying_key().to_sec1_point(true);
         PublishedKey::P256(point.as_bytes().try_into().unwrap())
     }
 
     fn p256_key_data(key: &p256::ecdsa::SigningKey) -> EcdsaPublicKey {
-        EcdsaPublicKey::from_sec1_bytes(key.verifying_key().to_encoded_point(false).as_bytes())
+        EcdsaPublicKey::from_sec1_bytes(key.verifying_key().to_sec1_point(false).as_bytes())
             .unwrap()
     }
 
@@ -1783,41 +1783,14 @@ mod tests {
                 )
             }
         };
-        let is_sk_p256 = signature.algorithm() == Algorithm::SkEcdsaSha2NistP256;
-        let data_len = signature.as_bytes().len();
-        let mut sshsig = SshSig::new(key_data, GIT_SSHSIG_NAMESPACE, HashAlg::Sha512, signature)
+        // ssh-key 0.7 writes an `sk-ecdsa` signature as OpenSSH does, with the
+        // FIDO flags and counter after the signature string (0.6.7 put them
+        // inside it, and this armour had to be rewritten).
+        let sshsig = SshSig::new(key_data, GIT_SSHSIG_NAMESPACE, HashAlg::Sha512, signature)
             .unwrap()
             .to_pem(ssh_key::LineEnding::LF)
             .unwrap();
-        if is_sk_p256 {
-            sshsig = openssh_sk_p256_armor(&sshsig, data_len);
-        }
         (signed_commit(payload, &sshsig), published)
-    }
-
-    /// ssh-key 0.6.7 encodes an `sk-ecdsa` signature with the FIDO flags and
-    /// counter inside the signature string; OpenSSH (and ssh-key's own
-    /// decoder) puts them after it. The signature is the blob's last field,
-    /// so rewrite its length to exclude the 5-byte trailer — the bytes
-    /// OpenSSH would have written.
-    fn openssh_sk_p256_armor(pem: &str, data_len: usize) -> String {
-        use base64::Engine;
-        use base64::engine::general_purpose::STANDARD;
-        let body: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
-        let mut blob = STANDARD.decode(body).unwrap();
-        let at = blob.len() - data_len - 4;
-        assert_eq!(blob[at..at + 4], (data_len as u32).to_be_bytes());
-        blob[at..at + 4].copy_from_slice(&(data_len as u32 - 5).to_be_bytes());
-        let encoded = STANDARD.encode(blob);
-        let lines: Vec<&str> = encoded
-            .as_bytes()
-            .chunks(70)
-            .map(|c| std::str::from_utf8(c).unwrap())
-            .collect();
-        format!(
-            "-----BEGIN SSH SIGNATURE-----\n{}\n-----END SSH SIGNATURE-----\n",
-            lines.join("\n")
-        )
     }
 
     #[test]

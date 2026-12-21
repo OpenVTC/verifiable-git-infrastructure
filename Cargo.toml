@@ -492,7 +492,7 @@ multibase = "0.9"
 # Test-only: build real did:webvh logs (verify-trust's deactivated-signer test).
 didwebvh-rs = "0.11"
 affinidi-secrets-resolver = "0.7"
-pgp = "0.21"
+pgp = "0.23"
 clap = { version = "4.6", features = ["derive"] }
 tokio = "1.53"
 serde = "1.0"
@@ -503,7 +503,7 @@ zeroize = "1.9"
 dirs = "7.0"
 base64 = "0.23"
 ed25519-dalek = "3.0"
-ssh-key = { version = "0.6", features = ["ed25519", "crypto"] }
+ssh-key = { version = "0.7", features = ["ed25519", "crypto"] }
 sha2 = "0.11"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -519,12 +519,12 @@ uuid = { version = "1", features = ["v4"] }
 # same selection OpenVTC, pnm and cnm make); the kernel keyring stays only to
 # read credentials an older did-git-sign left there.
 linux-keyutils-keyring-store = "1"
-# Pinned to 0.8 by pgp 0.20, which takes rand_core 0.6 RNGs in its
-# key-builder/signing APIs (used only by the PGP-exemption test fixtures).
-rand = "0.8"
-# Pinned to 0.13, the line ssh-key 0.6 verifies with: builds the P-256 and
-# FIDO P-256 signatures in verify-trust's key-type tests.
-p256 = { version = "0.13", features = ["ecdsa"] }
+# The line pgp 0.23 takes RNGs from (rand_core 0.10) in its key-builder and
+# signing APIs (used only by the PGP-exemption test fixtures). Move it with pgp.
+rand = "0.10"
+# The line ssh-key 0.7 verifies with: builds the P-256 and FIDO P-256
+# signatures in verify-trust's key-type tests. Move it with ssh-key.
+p256 = { version = "0.14", features = ["ecdsa"] }
 tempfile = "3"
 serial_test = "4"
 # Property-based testing: used by vgi-core's trailer differential against git.
@@ -559,8 +559,8 @@ reqwest = { version = "0.13", default-features = false, features = [
 url = "2.5"
 # RS256 for the GitHub App JWT, HMAC-SHA256 for webhook signatures and the
 # CSPRNG for bind nonces: the provider rustls already links here, rather than
-# the pure-Rust `rsa` crate, whose private-key operations carry the unfixed
-# Marvin timing advisory (RUSTSEC-2023-0071). Default features off: the
+# the pure-Rust `rsa` crate, whose private-key operations carried the Marvin
+# timing advisory (RUSTSEC-2023-0071) until 0.10. Default features off: the
 # ring-compatibility shims pull `untrusted`, which nothing here needs.
 aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys"] }
 # HTTP mocking for the adapter tests. Dev-only; no test touches the network.

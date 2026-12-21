@@ -900,7 +900,7 @@ mod platform_merges {
                 .primary_user_id("GitHub <noreply@github.com>".to_string())
                 .build()
                 .unwrap()
-                .generate(StdRng::seed_from_u64(7))
+                .generate(&mut StdRng::seed_from_u64(7))
                 .unwrap()
         });
         KEY.clone()
@@ -917,7 +917,7 @@ mod platform_merges {
             .unwrap()
             .stdout;
         let armored = DetachedSignature::sign_binary_data(
-            StdRng::seed_from_u64(11),
+            &mut StdRng::seed_from_u64(11),
             &platform_key().primary_key,
             &Password::empty(),
             HashAlgorithm::Sha256,
