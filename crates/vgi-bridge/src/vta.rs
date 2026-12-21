@@ -429,13 +429,18 @@ impl Session {
     /// still opens them.
     pub async fn sealing_key(&self, create: bool) -> Result<MasterKey> {
         let listed = active_keys(&self.client(), &self.context).await?;
-        let labelled: Vec<String> = listed
+        // With its owner: under `keys/_shared/0.2` a bare key name means the
+        // caller's own namespace, and the sealing key may live in another's
+        // (`vta setup` run with an operator's credential, say). The listing
+        // names the owner; the export must name it too, or the VTA looks in
+        // the wrong namespace and finds nothing.
+        let labelled: Vec<(String, Option<String>)> = listed
             .iter()
             .filter(|k| {
                 k.label.as_deref() == Some(SEAL_KEY_LABEL)
                     && k.context_id.as_deref() == Some(self.context.as_str())
             })
-            .map(|k| k.key_id.clone())
+            .map(|k| (k.key_id.clone(), k.owner.clone()))
             .collect();
         // Exactly one: a second key under the label could be someone else's,
         // and which one sealed a secret must never be a guess.
@@ -446,12 +451,16 @@ impl Session {
                  `vta setup`, or recreate the context",
                 self.context,
                 labelled.len(),
-                labelled.join(", ")
+                labelled
+                    .iter()
+                    .map(|(id, _)| id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             );
         }
         let found = labelled.into_iter().next();
-        let key_id = match found {
-            Some(id) => id,
+        let (key_id, owner) = match found {
+            Some(found) => found,
             None if create => {
                 let mut req =
                     vta_sdk::client::CreateKeyRequest::new(vta_sdk::keys::KeyType::Ed25519);
@@ -462,7 +471,8 @@ impl Session {
                         explain(e, &self.context, "creating the bridge's sealing key")
                     })?;
                 tracing::info!(key = %created.key_id, "created the key the bridge seals its secrets in the VTA with");
-                created.key_id
+                // Created by this credential, so in its own namespace.
+                (created.key_id, None)
             }
             None => bail!(
                 "the context `{}` has no sealing key (`{SEAL_KEY_LABEL}`) yet: run `vgi-bridge vta setup`",
@@ -471,7 +481,10 @@ impl Session {
         };
         let mut secret = self
             .client()
-            .get_key_secret(&key_id)
+            .get_key_secret(match owner.as_deref() {
+                Some(owner) => vta_sdk::keys::KeyRef::owned_by(owner, &key_id),
+                None => vta_sdk::keys::KeyRef::own(&key_id),
+            })
             .await
             .map_err(|e| explain(e, &self.context, "fetching the bridge's sealing key"))?;
         let seed = Zeroizing::new(
@@ -1048,7 +1061,11 @@ fn explain(e: VtaError, context: &str, doing: &str) -> anyhow::Error {
              role carries): `pnm acl create --did <credential did:key> --role admin --contexts \
              {context}`"
         ),
-        VtaError::NotFound(m) => anyhow!("{doing}: the VTA has no context `{context}` ({m})"),
+        // Not only a missing context: a key named in the wrong owner's
+        // namespace is "not found" too, so say what the VTA said.
+        VtaError::NotFound(m) => {
+            anyhow!("{doing}: the VTA found nothing under the context `{context}` ({m})")
+        }
         other => anyhow!("{doing}: {other}"),
     }
 }
@@ -1552,14 +1569,19 @@ pub(crate) mod testing {
     /// A namespace counter and its records by key (`None`: a tombstone).
     type Versioned = (u64, BTreeMap<String, (u64, Option<Value>)>);
 
+    /// A key in the fake: id, label, private multibase, owner DID.
+    type MadeKey = (String, String, String, Option<String>);
+
     pub struct FakeVta {
         pub context: String,
         pub bundle: Mutex<Value>,
         pub contexts: Vec<String>,
         state: Mutex<Versioned>,
         pub forbid_secrets: bool,
-        /// Keys created in the context: id, label, private multibase.
-        keys_made: Mutex<Vec<(String, String, String)>>,
+        /// Keys created in the context: id, label, private multibase, and the
+        /// owner DID when another credential's namespace holds it (`None`:
+        /// the caller's own, as a key the bridge creates is).
+        keys_made: Mutex<Vec<MadeKey>>,
         /// The DID's keys the VTA has ever held: id → (key type, created
         /// at, millis). Listed while the bundle carries them.
         did_keys: Mutex<BTreeMap<String, (String, i64)>>,
@@ -1668,6 +1690,22 @@ pub(crate) mod testing {
             }
         }
 
+        /// A key under `label` in `owner`'s namespace, as one made by another
+        /// credential (an operator running `vta setup`) is.
+        pub fn seed_key_owned_by(&self, label: &str, owner: &str) {
+            let (_, b) = BridgeIdentity::generate_did_peer("did:web:m.example").unwrap();
+            let mb = b
+                .secrets
+                .iter()
+                .find(|e| e.key_type == vta_sdk::keys::KeyType::Ed25519)
+                .unwrap()
+                .private_key_multibase
+                .clone();
+            let mut keys = self.keys_made.lock().unwrap();
+            let id = format!("m/26'/2'/14'/{}'", keys.len());
+            keys.push((id, label.into(), mb, Some(owner.into())));
+        }
+
         fn ages(
             known: &BTreeMap<String, (String, i64)>,
             bundle: &DidSecretsBundle,
@@ -1764,12 +1802,18 @@ pub(crate) mod testing {
                         "keys/list limit {limit} is over the spec's maximum"
                     );
                     let keys = self.keys_made.lock().unwrap();
-                    let mut out: Vec<Value> = keys.iter().map(|(id, label, _)| json!({
-                        "keyId": id, "derivationPath": "m/1", "keyType": "ed25519",
-                        "status": "active", "publicKey": "z", "label": label,
-                        "contextId": self.context,
-                        "createdAt": "2026-09-25T00:00:00Z", "updatedAt": "2026-09-25T00:00:00Z",
-                    })).collect();
+                    let mut out: Vec<Value> = keys.iter().map(|(id, label, _, owner)| {
+                        let mut k = json!({
+                            "keyId": id, "derivationPath": "m/1", "keyType": "ed25519",
+                            "status": "active", "publicKey": "z", "label": label,
+                            "contextId": self.context,
+                            "createdAt": "2026-09-25T00:00:00Z", "updatedAt": "2026-09-25T00:00:00Z",
+                        });
+                        if let Some(owner) = owner {
+                            k["owner"] = json!(owner);
+                        }
+                        k
+                    }).collect();
                     let bundle = self.bundle.lock().unwrap().clone();
                     let ages = self.did_keys.lock().unwrap();
                     for e in bundle["secrets"].as_array().unwrap() {
@@ -1810,6 +1854,7 @@ pub(crate) mod testing {
                         id.clone(),
                         p["label"].as_str().unwrap_or("").to_string(),
                         mb,
+                        None,
                     ));
                     Ok(json!({ "key": {
                         "keyId": id, "keyType": "ed25519", "derivationPath": "m/1",
@@ -1823,12 +1868,20 @@ pub(crate) mod testing {
                     || u == tt::TASK_KEYS_EXPORT_SECRET_0_3
                     || u == tt::TASK_KEYS_EXPORT_SECRET_0_4 =>
                 {
+                    // A bare name is the caller's own namespace; another
+                    // owner's key is found only when the request names it.
                     let keys = self.keys_made.lock().unwrap();
                     let id = p["keyId"].as_str().unwrap_or("");
-                    let (_, _, mb) = keys
+                    let named = p.get("keyOwner").and_then(Value::as_str);
+                    let (_, _, mb, _) = keys
                         .iter()
-                        .find(|(k, _, _)| k == id)
-                        .ok_or_else(|| VtaError::NotFound(id.to_string()))?;
+                        .find(|(k, _, _, owner)| k == id && owner.as_deref() == named)
+                        .ok_or_else(|| {
+                            VtaError::NotFound(format!(
+                                "no key this caller may act on is named `{id}` in the namespace \
+                                 the request names"
+                            ))
+                        })?;
                     Ok(json!({ "keyId": id, "keyType": "ed25519",
                         "publicKeyMultibase": "z", "privateKeyMultibase": mb }))
                 }
@@ -2515,6 +2568,20 @@ version = "v0.5.0"
             .await
             .unwrap_err();
         assert!(err.to_string().contains("withdrawn"), "{err}");
+    }
+
+    /// A sealing key in another credential's namespace (`vta setup` run as an
+    /// operator) is exported by naming its owner, as the listing does. A bare
+    /// name is the caller's own namespace, where the VTA finds nothing.
+    #[tokio::test]
+    async fn a_sealing_key_another_credential_owns_is_exported_by_its_owner() {
+        let (vta, _, _) = fake();
+        vta.seed_key_owned_by(SEAL_KEY_LABEL, "did:key:z6MkOperator");
+        let s = vta.session();
+        s.sealing_key(false).await.unwrap();
+        // And the owner really is what found it.
+        let bare = s.client().get_key_secret("m/26'/2'/14'/0'").await;
+        assert!(matches!(bare, Err(VtaError::NotFound(_))), "{bare:?}");
     }
 
     /// Two keys under the sealing label: the bridge refuses to guess.
