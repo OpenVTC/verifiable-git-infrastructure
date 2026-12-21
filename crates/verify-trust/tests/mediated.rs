@@ -266,8 +266,9 @@ async fn a_mediator_on_its_shipped_acl_default_fails_the_query_closed() {
 /// envelope, as the registry.
 #[cfg(feature = "tsp")]
 fn serve_tsp(env: Arc<TestEnvironment>, registry: TestUser) -> tokio::task::JoinHandle<()> {
-    use affinidi_tdk::messaging::protocols::message_pickup::InboundFrame;
-    use affinidi_tdk::messaging::protocols::tsp::InboundTsp;
+    // The frames come from the test mediator's ATM, so their types are its SDK's.
+    use test_mediator_messaging_sdk::protocols::message_pickup::InboundFrame;
+    use test_mediator_messaging_sdk::protocols::tsp::InboundTsp;
     tokio::spawn(async move {
         loop {
             let frame = env
