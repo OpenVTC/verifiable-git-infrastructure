@@ -684,24 +684,15 @@ impl SigningPolicy {
     }
 }
 
-/// Every active key record in `context`, across pages (`keys/list/0.2`
-/// pages by cursor: a page with no `next_cursor` is the last).
+/// Every active key record in `context`, across pages. `keys/list` caps a
+/// page at 100 (`KEYS_LIST_MAX_LIMIT`), and vta-sdk refuses a larger `limit`
+/// before sending, so the SDK's own pager reads it: at that size, to an
+/// absent `nextCursor`, and never returning a partial list.
 async fn active_keys(client: &VtaClient, context: &str) -> Result<Vec<vta_sdk::keys::KeyRecord>> {
-    const PAGE: u64 = 500;
-    let mut keys = Vec::new();
-    let mut cursor: Option<String> = None;
-    loop {
-        let page = client
-            .list_keys(cursor.as_deref(), PAGE, Some("active"), Some(context))
-            .await
-            .map_err(|e| explain(e, context, "listing the context's keys"))?;
-        let got = page.keys.len();
-        keys.extend(page.keys);
-        match page.next_cursor {
-            Some(next) if got > 0 => cursor = Some(next),
-            _ => return Ok(keys),
-        }
-    }
+    client
+        .list_all_keys(Some("active"), Some(context))
+        .await
+        .map_err(|e| explain(e, context, "listing the context's keys"))
 }
 
 /// What a rotation changes, without exporting anything: the DID's keys as
@@ -1764,6 +1755,14 @@ pub(crate) mod testing {
                     || u == tt::TASK_KEYS_LIST_0_4
                     || u == tt::TASK_KEYS_LIST_0_5 =>
                 {
+                    // The spec caps a page at 100. The loopback transport skips
+                    // the SDK's pre-send schema check, so the fake holds the
+                    // bridge to the cap a real VTA path refuses (0.47.x sent 500).
+                    let limit = p.get("limit").and_then(Value::as_u64).unwrap_or(0);
+                    assert!(
+                        limit <= vta_sdk::client::KEYS_LIST_MAX_LIMIT,
+                        "keys/list limit {limit} is over the spec's maximum"
+                    );
                     let keys = self.keys_made.lock().unwrap();
                     let mut out: Vec<Value> = keys.iter().map(|(id, label, _)| json!({
                         "keyId": id, "derivationPath": "m/1", "keyType": "ed25519",
