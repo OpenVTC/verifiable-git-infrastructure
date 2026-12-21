@@ -136,6 +136,7 @@ tower = { workspace = true }
 # The bridge's DIDComm registry query against an in-process mediator
 # (tests/registry_didcomm.rs), including a forged-envelope regression test.
 affinidi-messaging-test-mediator = { workspace = true }
+test-mediator-messaging-sdk = { workspace = true }
 sha2 = { workspace = true }
 uuid = { workspace = true }
 # A scripted VTA behind the SDK's loopback transport, for the VTA-mode tests.
