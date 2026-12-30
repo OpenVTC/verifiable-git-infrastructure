@@ -365,6 +365,9 @@ is revoked and can never take the key:
 pnm acl update <credential DID> --capabilities sign-sshsig
 ```
 
+`--capabilities` replaces the entry's whole list. If the credential does more than
+sign commits, name what it should keep as well: `--capabilities <existing>,sign-sshsig`.
+
 `did-git-sign health` names the credential. The right to grant is `sign-sshsig`,
 not the general `sign`. `init` and openvtc set up a credential that has it, so
 only an entry whose list somebody wrote by hand can lack it. A VTA accepts `sign`
