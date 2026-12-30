@@ -365,6 +365,22 @@ is revoked and can never take the key:
 pnm acl update <credential DID> --capabilities sign-sshsig
 ```
 
+`--capabilities` replaces the entry's whole list. If the credential does more than
+sign commits, name what it should keep as well: `--capabilities <existing>,sign-sshsig`.
+
+`did-git-sign health` names the credential. The right to grant is `sign-sshsig`,
+not the general `sign`. `init` and openvtc set up a credential that has it, so
+only an entry whose list somebody wrote by hand can lack it. A VTA accepts `sign`
+alone for a transition period: it signs, and its log names the credential and the
+command to run. A later VTA release refuses it. From then on `signer = vta` fails
+with that command, and `auto` fetches the key instead, with a warning, if the
+credential also holds `key-export`. Check with `pnm acl get <credential DID>`: an
+entry that lists no capabilities has everything its role allows and needs nothing.
+
+A VTA too old to know `sign-sshsig` refuses the command above and leaves the entry
+as it was. Such a VTA does not serve `keys/sign-sshsig` either: use `auto` or
+`export`, with `key-export`, until it is upgraded.
+
 The VTA records every signature in its audit trail as `keys.sign-sshsig`, with
 the namespace and the digest — the digest of a commit names it, so the trail
 answers "who signed this commit" without holding the commit.
