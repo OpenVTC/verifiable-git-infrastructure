@@ -231,7 +231,8 @@ pub enum RemoteSignature {
     /// The VTA does not serve `keys/sign-sshsig` (it predates the task).
     Unsupported,
     /// The VTA serves it, but this credential may not use it
-    /// (`permissionDenied`): it holds neither `sign-sshsig` nor `sign`. A
+    /// (`permissionDenied`): it does not hold `sign-sshsig`. (A VTA may accept
+    /// the general `sign` in its place for a transition period.) A
     /// credential narrowed to `key-export` alone — what openvtc provisioned
     /// before `keys/sign-sshsig` existed — answers this way. The VTA's message.
     NotPermitted(String),
