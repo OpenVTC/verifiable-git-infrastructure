@@ -27,6 +27,7 @@
 
 use std::sync::Arc;
 
+use affinidi_tdk::did_resolver::{DIDCacheClient, errors::DIDCacheError};
 use anyhow::Result;
 use async_trait::async_trait;
 use serde::Serialize;
@@ -35,6 +36,7 @@ use trust_tasks_rs::{
     ErrorPayload, FreshnessPolicy, RejectReason, StandardCode, TrustTask, TypeUri,
     VerificationError,
 };
+use vta_sdk::did_scid::{strip_src, webvh_did};
 
 use crate::identity::BridgeIdentity;
 
@@ -184,18 +186,49 @@ impl ProofCheck for trust_tasks_proof::affinidi::Verifier {
     }
 }
 
-/// Drops a DID's cached document, so the next resolution fetches it again.
+/// Gets a DID's current document into the cache.
 #[async_trait]
 pub trait Evict: Send + Sync {
-    /// Forget `did`'s cached document.
+    /// Replace `did`'s cached document with the current one. The cached one is
+    /// kept until the current one has been read.
     async fn evict(&self, did: &str);
 }
 
 #[async_trait]
-impl Evict for affinidi_tdk::did_resolver::DIDCacheClient {
+impl Evict for DIDCacheClient {
     async fn evict(&self, did: &str) {
-        let _ = self.remove(did).await;
+        read_again(self, did).await;
     }
+}
+
+/// Resolve `did` afresh and put the document found in the place of the cached
+/// one. The cached one is kept until then, and for the rest of its time when
+/// the DID cannot be resolved, unless the reason is that it is deactivated.
+pub(crate) async fn read_again(resolver: &DIDCacheClient, did: &str) {
+    // What did:webvh and did:webs resolution say of a deactivated DID.
+    let says_so = |error: &DIDCacheError| {
+        let error = error.to_string();
+        (error.contains("DeactivatedError: ") && error.ends_with(" has been deactivated"))
+            || error.ends_with(" is deactivated")
+    };
+    let Err(error) = resolver.refresh(did).await else {
+        return;
+    };
+    // A did:scid resolution does not say why it refused the log, so ask for
+    // the log under its own DID.
+    let log = resolver
+        .scid_sources()
+        .source(did)
+        .and_then(|src| webvh_did(&format!("{}?src={src}", strip_src(did))));
+    let deactivated = says_so(&error)
+        || match log {
+            Some(log) => resolver.refresh(&log).await.is_err_and(|e| says_so(&e)),
+            None => false,
+        };
+    if deactivated {
+        resolver.remove(did).await;
+    }
+    tracing::debug!(%did, %error, deactivated, "the DID could not be resolved again");
 }
 
 /// A [`ProofCheck`] that tries a failed proof once more against a fresh
@@ -217,7 +250,7 @@ pub struct ReResolving {
 pub const RE_RESOLVE_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl ReResolving {
-    /// Over `inner`, evicting from `cache`.
+    /// Over `inner`, replacing documents in `cache`.
     pub fn new(inner: Arc<dyn ProofCheck>, cache: Arc<dyn Evict>) -> Self {
         ReResolving {
             inner,
@@ -226,8 +259,10 @@ impl ReResolving {
         }
     }
 
-    /// Whether `did` may be resolved again now (and note that it is).
+    /// Whether `did` may be resolved again now (and note that it is). A
+    /// did:scid counts without its `?src=`, which is not part of the DID.
     fn may_re_resolve(&self, did: &str) -> bool {
+        let did = &*strip_src(did);
         let mut last = self.last.lock().expect("lock");
         let now = std::time::Instant::now();
         if last
@@ -626,6 +661,109 @@ pub fn is_type<P: GitNsPayload>(v: &VerifiedDoc) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// A DID host that answers with a document, or with an error.
+    #[derive(Clone)]
+    struct Host(Arc<std::sync::Mutex<Result<Value, &'static str>>>);
+
+    impl affinidi_tdk::did_resolver::AsyncResolver for Host {
+        fn name(&self) -> &str {
+            "test host"
+        }
+
+        fn resolve<'a>(
+            &'a self,
+            _did: &'a affinidi_tdk::did_common::DID,
+        ) -> std::pin::Pin<
+            Box<dyn Future<Output = affinidi_tdk::did_resolver::Resolution> + Send + 'a>,
+        > {
+            use affinidi_tdk::did_resolver::ResolverError;
+            let answer = match self.0.lock().unwrap().clone() {
+                Ok(document) => Ok(serde_json::from_value(document).unwrap()),
+                Err(error) => Err(ResolverError::ResolutionFailed(error.into())),
+            };
+            Box::pin(async move { Some(answer) })
+        }
+    }
+
+    /// A document of `did` with one service, called `word`.
+    fn document_saying(did: &str, word: &str) -> Value {
+        serde_json::json!({
+            "id": did,
+            "service": [{
+                "id": format!("{did}#{word}"),
+                "type": "Test",
+                "serviceEndpoint": "https://service.example",
+            }],
+        })
+    }
+
+    /// Whether the cache holds the document of `did` that says `word`.
+    async fn holds(resolver: &DIDCacheClient, did: &str, word: &str) -> bool {
+        let key = DIDCacheClient::hash_did(did);
+        match resolver.get_cache().get(&key).await {
+            Some(document) => serde_json::to_string(&document)
+                .unwrap()
+                .contains(&format!("{did}#{word}")),
+            None => false,
+        }
+    }
+
+    /// A resolver whose hosts answer `answer`, holding a document of `did` that
+    /// says it is `old`.
+    async fn holding_old(did: &str, answer: &'static str) -> (Host, DIDCacheClient) {
+        use affinidi_tdk::did_resolver::{MethodName, config::DIDCacheConfigBuilder};
+        let host = Host(Arc::new(std::sync::Mutex::new(Err(answer))));
+        let mut resolver = DIDCacheClient::new(DIDCacheConfigBuilder::default().build())
+            .await
+            .unwrap();
+        for method in [MethodName::Web, MethodName::Webvh] {
+            resolver.set_resolver(method, Box::new(host.clone()));
+        }
+        let old = serde_json::from_value(document_saying(did, "old")).unwrap();
+        resolver.add_did_document(did, old).await;
+        (host, resolver)
+    }
+
+    #[tokio::test]
+    async fn a_cached_document_is_kept_until_the_new_one_is_read() {
+        let did = "did:web:signer.example";
+        let (host, resolver) = holding_old(did, "no answer").await;
+        resolver.evict(did).await;
+        assert!(holds(&resolver, did, "old").await);
+
+        *host.0.lock().unwrap() = Ok(document_saying(did, "new"));
+        resolver.evict(did).await;
+        assert!(holds(&resolver, did, "new").await);
+    }
+
+    #[tokio::test]
+    async fn a_deactivated_did_loses_its_cached_document() {
+        const SCID: &str = "Qmd1FCL9Vj2vJ433UDfC9MBstK6W6QWSQvYyeNn8va2fai";
+        for (did, answer) in [
+            (
+                format!("did:webvh:{SCID}:host.example"),
+                "DeactivatedError: did:webvh:Qm:host.example has been deactivated",
+            ),
+            (
+                "did:web:signer.example".to_string(),
+                "did:webs:host.example:E is deactivated",
+            ),
+            // Its resolution fails without the reason; its log's gives it.
+            (
+                format!("did:scid:vh:1:{SCID}"),
+                "DeactivatedError: did:webvh:Qm:127.0.0.1:path has been deactivated",
+            ),
+        ] {
+            let (_, resolver) = holding_old(&did, answer).await;
+            resolver
+                .scid_sources()
+                .add_source(&format!("{did}?src=127.0.0.1/path"));
+            assert!(holds(&resolver, &did, "old").await, "{did}");
+            resolver.evict(&did).await;
+            assert!(!holds(&resolver, &did, "old").await, "{did}");
+        }
+    }
+
     /// Fails until the cache is evicted once — a document cached from
     /// before the issuer rotated its key.
     struct Stale {

@@ -338,14 +338,17 @@ impl CommitVerifier for VerifyTrustVerifier {
             last.retain(|_, t| now.duration_since(*t) < crate::wire::RE_RESOLVE_EVERY);
             stale
                 .into_iter()
-                .filter(|d| last.insert(d.clone(), now).is_none())
+                .filter(|d| {
+                    let did = vta_sdk::did_scid::strip_src(d).into_owned();
+                    last.insert(did, now).is_none()
+                })
                 .collect()
         };
         if stale.is_empty() {
             return Ok(lines.0);
         }
         for did in &stale {
-            let _ = tdk.did_resolver().remove(did).await;
+            crate::wire::read_again(tdk.did_resolver(), did).await;
         }
         tracing::info!(signers = ?stale, "re-resolving signer DIDs after an unknown key");
         Ok(self
