@@ -481,7 +481,9 @@ affinidi-messaging-sdk = "0.59"
 #
 # No feature is chosen here: `affinidi-tdk` already takes this crate with its
 # default features, so this line adds a version requirement and nothing else.
-affinidi-did-resolver-cache-sdk = "0.11.3"
+# 0.11.8 is the first with `DIDCacheClient::refresh`, which keeps the cached
+# document until the new one has been read.
+affinidi-did-resolver-cache-sdk = "0.11.8"
 # did:scid identity rules (the `scid` module, 0.4.4): a `?src=` locator is not
 # part of the identity. Default features off: only the identifier helpers.
 # 0.4.5 is the first that compiles that way (0.4.4's `KeyMaterial::generate`
