@@ -4,6 +4,8 @@
 //! `assertionMethod` relationship of their DID documents at verification time,
 //! so key rotation never requires touching the repository.
 
+use std::collections::HashSet;
+
 use serde_json::Value;
 
 /// Multicodec prefix for an Ed25519 public key in `publicKeyMultibase`.
@@ -13,6 +15,13 @@ pub const ED25519_MULTICODEC_PREFIX: [u8; 2] = [0xED, 0x01];
 /// (`p256-pub`, `0x1200` as a varint), carried as a 33-byte compressed SEC1
 /// point.
 pub const P256_MULTICODEC_PREFIX: [u8; 2] = [0x80, 0x24];
+
+/// The longest `publicKeyMultibase` that is decoded, in bytes of text.
+///
+/// The keys read here take under 300 characters in any multibase encoding, and
+/// the longest key a DID document of this stack carries stays under this.
+/// Anything longer is skipped, like any other key this module cannot read.
+pub const MAX_MULTIKEY_CHARS: usize = 8192;
 
 /// A signing key a DID document publishes, in the encoding the multicodec
 /// names. Compared byte for byte against the key a signature embeds.
@@ -39,6 +48,17 @@ impl From<[u8; 32]> for PublishedKey {
     fn from(key: [u8; 32]) -> Self {
         Self::Ed25519(key)
     }
+}
+
+/// The bytes of a `publicKeyMultibase`, multicodec prefix included, or `None`
+/// when it is longer than [`MAX_MULTIKEY_CHARS`] or not multibase.
+#[must_use]
+pub fn decode_multikey(encoded: &str) -> Option<Vec<u8>> {
+    if encoded.len() > MAX_MULTIKEY_CHARS {
+        return None;
+    }
+    let (_base, bytes) = multibase::decode(encoded).ok()?;
+    Some(bytes)
 }
 
 /// Extract the Ed25519 public keys a DID document authorizes for signing —
@@ -84,7 +104,7 @@ pub fn signing_keys_from_doc(doc: &Value) -> Vec<PublishedKey> {
             return None;
         }
         let encoded = method.get("publicKeyMultibase")?.as_str()?;
-        let (_base, bytes) = multibase::decode(encoded).ok()?;
+        let bytes = decode_multikey(encoded)?;
         if let Some(raw) = bytes.strip_prefix(&ED25519_MULTICODEC_PREFIX) {
             return <[u8; 32]>::try_from(raw).ok().map(PublishedKey::Ed25519);
         }
@@ -101,6 +121,8 @@ pub fn signing_keys_from_doc(doc: &Value) -> Vec<PublishedKey> {
         .collect();
 
     let mut keys: Vec<PublishedKey> = Vec::new();
+    // Each method is read once, however often the relationship lists it.
+    let mut read: HashSet<String> = HashSet::new();
     for entry in doc
         .get("assertionMethod")
         .and_then(Value::as_array)
@@ -110,6 +132,9 @@ pub fn signing_keys_from_doc(doc: &Value) -> Vec<PublishedKey> {
         let key = match entry {
             Value::String(reference) => {
                 let id = absolute(reference);
+                if !read.insert(id.clone()) {
+                    continue;
+                }
                 methods
                     .iter()
                     .find(|(method_id, _)| *method_id == id)
@@ -267,5 +292,48 @@ mod tests {
     fn a_reference_to_a_method_the_document_lacks_is_not_followed() {
         let doc = json!({ "id": DID, "assertionMethod": ["did:example:other#key-0"] });
         assert!(ed25519_signing_keys_from_doc(&doc).is_empty());
+    }
+
+    /// A readable value of `chars` characters (hex).
+    fn hex_text(chars: usize) -> String {
+        format!("f{}", "0".repeat(chars - 1))
+    }
+
+    #[test]
+    fn a_key_is_decoded_up_to_the_length_limit() {
+        // `f` is hex, two characters a byte, so its text has an odd length.
+        assert!(decode_multikey(&hex_text(MAX_MULTIKEY_CHARS - 1)).is_some());
+        // Base64url without padding (`u`) reaches the limit itself.
+        let at_limit = format!("u{}", "A".repeat(MAX_MULTIKEY_CHARS - 1));
+        assert_eq!(at_limit.len(), MAX_MULTIKEY_CHARS);
+        assert!(decode_multikey(&at_limit).is_some());
+        assert!(decode_multikey(&hex_text(MAX_MULTIKEY_CHARS + 1)).is_none());
+    }
+
+    #[test]
+    fn a_key_over_the_length_limit_is_skipped_and_the_others_count() {
+        let (public, key) = encoded(3);
+        let doc = json!({
+            "id": DID,
+            "verificationMethod": [
+                { "id": "#long", "controller": DID, "publicKeyMultibase": hex_text(MAX_MULTIKEY_CHARS + 1) },
+                { "id": "#key-0", "controller": DID, "publicKeyMultibase": key }
+            ],
+            "assertionMethod": ["#long", "#key-0"]
+        });
+        assert_eq!(ed25519_signing_keys_from_doc(&doc), vec![public]);
+    }
+
+    #[test]
+    fn a_method_listed_twice_counts_once() {
+        let (public, key) = encoded(4);
+        let doc = json!({
+            "id": DID,
+            "verificationMethod": [
+                { "id": "#key-0", "controller": DID, "publicKeyMultibase": key }
+            ],
+            "assertionMethod": ["#key-0", format!("{DID}#key-0"), "#key-0"]
+        });
+        assert_eq!(ed25519_signing_keys_from_doc(&doc), vec![public]);
     }
 }
