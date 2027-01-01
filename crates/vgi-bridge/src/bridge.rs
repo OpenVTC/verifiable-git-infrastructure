@@ -1307,7 +1307,8 @@ impl Bridge {
     /// VTC acknowledged long ago (kept 30 days, so a late repeat is still
     /// answered from the ledger), rotate Forgejo bot tokens that are due, and
     /// remove orphaned namespaces past their retention
-    /// ([`Bridge::sweep_orphaned`]).
+    /// ([`Bridge::sweep_orphaned`]). Asks GitHub for the org rulesets where
+    /// that is due ([`Bridge::ask_for_org_rulesets`]).
     pub async fn maintenance(&self) {
         let now = now();
         if let Ok(ds) = self.store.list::<i64>(Table::Deliveries) {
@@ -1334,6 +1335,8 @@ impl Bridge {
         }
         #[cfg(feature = "forge-github")]
         crate::resign::prune(self);
+        #[cfg(feature = "forge-github")]
+        self.ask_for_org_rulesets(now).await;
         #[cfg(feature = "forge-forgejo")]
         crate::flows::rotate_forgejo_tokens(self).await;
         // Orphaned namespaces past their retention; never one for being

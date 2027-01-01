@@ -251,6 +251,9 @@ pub struct NamespaceRecord {
     /// GitHub: whether org rulesets (a required workflow) are available.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub required_workflow: Option<bool>,
+    /// GitHub: the daily question whether org rulesets are available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rulesets_question: Option<RulesetsQuestion>,
     /// GitHub: the required-workflow pin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin: Option<PinRecord>,
@@ -271,6 +274,18 @@ pub struct NamespaceRecord {
     pub removal_warned_at: Option<i64>,
 }
 
+/// When GitHub is next asked whether an organisation has org rulesets, and
+/// what it last said ([`crate::bridge::Bridge::ask_for_org_rulesets`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RulesetsQuestion {
+    /// Unix seconds.
+    pub next_at: i64,
+    /// The last clear answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<bool>,
+}
+
 impl NamespaceRecord {
     /// A namespace whose bind has started.
     pub fn pending(id: impl Into<String>, resource: Resource) -> Self {
@@ -281,6 +296,7 @@ impl NamespaceRecord {
             binding: None,
             capabilities: None,
             required_workflow: None,
+            rulesets_question: None,
             pin: None,
             bridge_checks: None,
             managed: BTreeSet::new(),

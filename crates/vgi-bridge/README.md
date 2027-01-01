@@ -58,6 +58,10 @@ the bridge carries it out and reports back.
   `CapabilityChanged`), GitHub's managed sets and required-workflow pins,
   pending flows, Forgejo's rotated bot token — is restored into the adapters
   before any job runs.
+- **GitHub plans.** About once a day the bridge asks GitHub whether a bound
+  organisation has org rulesets, and logs an answer that differs from what it
+  recorded. Nothing else changes: which check protects the repositories is
+  decided when the organisation is bound, or when GitHub refuses the rule.
 - **Events and drift.** Webhooks are verified before they are parsed, then
   used only as a prompt to inspect; forges without webhooks are swept on a
   schedule.

@@ -1365,6 +1365,63 @@ async fn availability_is_probed_and_falls_back() {
     ));
 }
 
+/// Asking again records nothing, and only a refusal that names the plan is a
+/// "no": a permission not granted, a suspended installation or a missing
+/// organisation says nothing about the plan.
+#[tokio::test]
+async fn asking_for_org_rulesets_records_nothing_and_says_no_only_for_the_plan() {
+    let org = Namespace::new(acme(), NamespaceKind::Organization).with_installation(INSTALLATION);
+    for (token, status, reply, expected) in [
+        (201, 200, json!([]), Some(true)),
+        (
+            201,
+            403,
+            json!({ "message": "Upgrade to GitHub Team to enable this feature." }),
+            Some(false),
+        ),
+        (
+            201,
+            403,
+            json!({ "message": "Resource not accessible by integration" }),
+            None,
+        ),
+        (201, 401, json!({ "message": "Bad credentials" }), None),
+        (201, 404, json!({ "message": "Not Found" }), None),
+        (201, 503, json!({}), None),
+        (403, 200, json!([]), None),
+        (404, 200, json!([]), None),
+        (422, 200, json!([]), None),
+    ] {
+        let server = MockServer::start().await;
+        let forge = forge_for(&server);
+        let minted = if token == 201 {
+            json!({ "token": "ghs_x", "expires_at": "2099-01-01T00:00:00Z" })
+        } else if token == 422 {
+            json!({ "message": "The permissions requested are not granted to this installation." })
+        } else {
+            json!({ "message": "This installation has been suspended" })
+        };
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/app/installations/{INSTALLATION}/access_tokens"
+            )))
+            .respond_with(ResponseTemplate::new(token).set_body_json(minted))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/orgs/acme/rulesets"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(&reply))
+            .mount(&server)
+            .await;
+        for recorded in [true, false] {
+            forge.set_required_workflow(&acme(), recorded);
+            let answer = forge.ask_org_rulesets(&acme()).await;
+            assert_eq!(answer.ok(), expected, "token {token}, {status} {reply}");
+            assert_eq!(forge.capabilities(&org).required_workflow, recorded);
+        }
+    }
+}
+
 /// The `required-workflow` step up to the org ruleset write, which GitHub
 /// answers with `status` and `reply`.
 async fn refused_org_ruleset(status: u16, reply: Value) -> (GitHubForge, ForgeError) {
