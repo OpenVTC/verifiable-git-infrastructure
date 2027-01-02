@@ -2,8 +2,8 @@
 //!
 //! Everything the VTC sends arrives at [`Bridge::handle_inbound`] after the
 //! transport; everything the bridge sends goes through
-//! `Bridge::send_outbox`. The per-kind job logic is in [`crate::jobs`], the
-//! person-facing flows in [`crate::flows`], webhooks in [`crate::events`].
+//! `Bridge::send_outbox`. The per-kind job logic is in `crate::jobs`, the
+//! person-facing flows in [`crate::flows`], webhooks in `crate::events`.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -233,7 +233,7 @@ impl Bridge {
         *f = Some((since, why));
     }
 
-    /// `Err` once the VTA session has failed for [`VTA_SESSION_GRACE`]: the
+    /// `Err` once the VTA session has failed for `VTA_SESSION_GRACE`: the
     /// bridge serves jobs, but it can neither take up a key rotation nor
     /// reach its state in the VTA.
     pub fn vta_session_health(&self) -> std::result::Result<(), String> {

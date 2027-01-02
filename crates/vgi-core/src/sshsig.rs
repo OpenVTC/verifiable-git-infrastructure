@@ -17,7 +17,7 @@ const SSHSIG_MAGIC: &[u8; 6] = b"SSHSIG";
 
 /// Create an armored SSH signature following the PROTOCOL.sshsig format,
 /// signing locally with `signing_key`: [`sshsig_signed_data`] over the SHA-512
-/// of `message`, wrapped as [`armor_ssh_signature`] describes.
+/// of `message`, wrapped as `armor_ssh_signature` describes.
 pub fn create_ssh_signature(
     signing_key: &SigningKey,
     verifying_key: &ed25519_dalek::VerifyingKey,

@@ -252,7 +252,7 @@ pub struct TrustReport {
 /// The DIDs a range claimed, resolved: the keys each publishes, why any of
 /// them could not be resolved, and what to call them.
 ///
-/// Produced by [`resolve_signer_keys`] and consumed by [`verify_with_keys`],
+/// Produced by [`resolve_signer_keys`] and consumed by [`verify_prepared`],
 /// which tests construct directly via [`ResolvedSigners::from_keys`].
 #[derive(Debug, Default)]
 pub struct ResolvedSigners {

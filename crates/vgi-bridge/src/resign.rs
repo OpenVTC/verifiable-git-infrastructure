@@ -226,7 +226,7 @@ fn make_room(bridge: &Bridge, key: &str) -> Result<()> {
 ///
 /// Replays are held off by GitHub's own clock, which the delivery's
 /// signature covers (`repository.pushed_at`): a delivery older than
-/// [`REPLAY_WINDOW_SECS`] — older than the delivery ids the bridge keeps —
+/// `REPLAY_WINDOW_SECS` — older than the delivery ids the bridge keeps —
 /// is not recorded at all, and only a delivery at least as new as every one
 /// recorded may reset the ledger (a creation) or clear it (a deletion). One
 /// that is older, or carries no time, only adds its record, which can make

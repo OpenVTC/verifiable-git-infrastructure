@@ -45,7 +45,7 @@
 //!   a per-repository push token, for the bridge to re-sign Dependabot pull
 //!   requests with its own DID on signed provenance ([`resign`]).
 //!
-//! The HTTP layer is a thin reqwest client ([`api`]) rather than octocrab:
+//! The HTTP layer is a thin reqwest client (`api`) rather than octocrab:
 //! see the crate README for why.
 
 mod api;

@@ -4,7 +4,7 @@
 //!
 //! 1. Signing is refused unless the parent process is git (`git`, or one of
 //!    git's `git-*` subcommand binaries) or `ssh-keygen`. The name is matched
-//!    whole; see [`parent_is_allowed`].
+//!    whole; see `parent_is_allowed`.
 //! 2. Every signing attempt, allowed or refused, is appended to an audit log
 //!    under the user's config directory.
 //!

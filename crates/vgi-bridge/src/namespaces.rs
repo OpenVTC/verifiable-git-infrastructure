@@ -6,7 +6,7 @@
 //! records restored from an older backup, a test instance recreated). It
 //! then answers every event for it with `git-ns:unknownNamespace`. A
 //! verified answer of that code, threaded to an event the bridge sent naming
-//! the namespace, orphans it ([`Bridge::orphan`]); nothing else does — no
+//! the namespace, orphans it (`Bridge::orphan`); nothing else does — no
 //! other code, no refusal the bridge cannot attribute, and never quiet. While
 //! orphaned the bridge changes nothing on the forge for it (only a bound
 //! namespace loads a job context, a re-sign or a projection), fails the
@@ -18,12 +18,12 @@
 //! **Back.** A job from the VTC naming the namespace shows the VTC has it
 //! after all: the bridge makes it bound again before it admits the job, and
 //! reports its role map as for any namespace it starts serving
-//! ([`Bridge::unorphan`]).
+//! (`Bridge::unorphan`).
 //!
 //! **Superseded.** A `beginBind` for an owner the bridge already holds under
 //! another id needs the forge-side proof afresh; when it completes, the new
 //! namespace takes the owner's forge-side state over and the earlier ids are
-//! retired ([`Bridge::supersede`]) — answered for as ids the bridge never
+//! retired (`Bridge::supersede`) — answered for as ids the bridge never
 //! served, never taken again, and named in `bindCompleted.supersedes`.
 //! Nothing of the earlier namespace's governance passes on.
 //!
