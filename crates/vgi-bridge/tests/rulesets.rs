@@ -224,6 +224,8 @@ async fn a_slow_answer_holds_up_neither_resends_nor_a_shutdown() {
     })
     .await
     .expect("GitHub is asked");
+    // Should the bridge fail over the answer, this one waits for its day.
+    assert!(due_at(&w) > 0, "the next turn is noted before the answer");
 
     // The link drops and comes back. The first send after it is this test's;
     // it tells the background loop, which sends everything once more.

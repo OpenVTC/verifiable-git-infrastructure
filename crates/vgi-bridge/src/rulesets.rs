@@ -17,6 +17,10 @@
 
 use crate::bridge::Bridge;
 use crate::store::{NamespaceRecord, NamespaceState, RulesetsQuestion, Table};
+use futures_util::FutureExt as _;
+use std::panic::AssertUnwindSafe;
+use std::time::Duration;
+use tokio::sync::watch;
 
 const HOUR: i64 = 3_600;
 /// The least time between two questions.
@@ -42,6 +46,40 @@ fn some_of(below: i64) -> i64 {
     let mut b = [0u8; 4];
     aws_lc_rs::rand::fill(&mut b).expect("system RNG");
     i64::from(u32::from_be_bytes(b)) % below
+}
+
+/// Run `ask` now and after every `period`, never twice at once, until
+/// `shutdown`, which ends it also while it runs. One that panics is logged as
+/// an error, and the next is run all the same.
+pub(crate) async fn repeat<F: Future<Output = ()>>(
+    period: Duration,
+    mut shutdown: watch::Receiver<bool>,
+    mut ask: impl FnMut() -> F,
+) {
+    let turns = async {
+        let mut tick = tokio::time::interval(period);
+        loop {
+            tick.tick().await;
+            // What it leaves behind is in the store, where each write is whole.
+            let turn = AssertUnwindSafe(async { ask().await });
+            if let Err(panic) = turn.catch_unwind().await {
+                let why = panic
+                    .downcast_ref::<String>()
+                    .map(String::as_str)
+                    .or_else(|| panic.downcast_ref::<&str>().copied())
+                    .unwrap_or("no message");
+                tracing::error!(
+                    panic = why,
+                    "the question whether organisations have org rulesets failed by a fault in the \
+                     bridge; organisations not asked about yet get their turn in the next round"
+                );
+            }
+        }
+    };
+    tokio::select! {
+        () = turns => {}
+        _ = shutdown.changed() => {}
+    }
 }
 
 impl Bridge {
@@ -79,9 +117,15 @@ impl Bridge {
             if now < question.next_at && question.next_at <= now + PAUSE + SPREAD {
                 continue;
             }
+            // Noted before the question: one that ends in a panic is not put
+            // again within the day, and holds up no other organisation.
+            let next_at = now + PAUSE + some_of(SPREAD);
+            self.note_question(&id, next_at, question.last);
             let found = github.ask_org_rulesets(&ns.resource).await;
             let last = found.as_ref().ok().copied().or(question.last);
-            self.note_question(&id, now + PAUSE + some_of(SPREAD), last);
+            if last != question.last {
+                self.note_question(&id, next_at, last);
+            }
             let answer = match (found, ns.required_workflow) {
                 (Err(e), _) => {
                     tracing::debug!(namespace = %id, error = %e,
@@ -135,6 +179,70 @@ impl Bridge {
             });
         if let Err(e) = noted {
             tracing::warn!(namespace = %id, error = %e, "could not note the next question");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    /// Where the log of a test goes.
+    #[derive(Clone, Default)]
+    struct Log(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().write(bytes)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// The first round panics, before or while it waits: an error is logged,
+    /// the next round is run, and a shutdown still ends it.
+    #[tokio::test]
+    async fn a_round_that_panics_is_logged_and_followed_by_the_next() {
+        for waits in [false, true] {
+            let log = Log::default();
+            let to = log.clone();
+            let _logs = tracing::subscriber::set_default(
+                tracing_subscriber::fmt()
+                    .with_ansi(false)
+                    .with_writer(move || to.clone())
+                    .finish(),
+            );
+            let (stop, stopped) = watch::channel(false);
+            let (ran, mut rounds) = tokio::sync::mpsc::unbounded_channel();
+            let mut round = 0;
+            let running = repeat(Duration::from_millis(10), stopped, || {
+                round += 1;
+                let (round, ran) = (round, ran.clone());
+                async move {
+                    if waits {
+                        tokio::task::yield_now().await;
+                    }
+                    assert_ne!(round, 1, "a fault of the test");
+                    let _ = ran.send(round);
+                }
+            });
+            let watching = async {
+                assert_eq!(rounds.recv().await, Some(2));
+                assert_eq!(rounds.recv().await, Some(3));
+                stop.send(true).unwrap();
+            };
+            tokio::time::timeout(Duration::from_secs(20), async {
+                tokio::join!(running, watching)
+            })
+            .await
+            .expect("the rounds go on, and end at the shutdown");
+
+            let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+            assert_eq!(log.matches("ERROR").count(), 1, "{log}");
+            assert!(log.contains("a fault of the test"), "{log}");
         }
     }
 }
