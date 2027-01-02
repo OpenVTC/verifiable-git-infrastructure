@@ -15,11 +15,11 @@
 //!   ([`store`]): a repeat is answered, never run twice, and a finished job
 //!   repeated has its result sent again. Each job kind maps onto the
 //!   forge-neutral adapter calls, with the adapter's hooks around each
-//!   ([`jobs`]); binds and account links wait for the person under a
+//!   (`jobs`); binds and account links wait for the person under a
 //!   single-use `state` ([`flows`]).
 //! - **Events.** Verified webhooks, and a scheduled sweep where a forge has
 //!   none, become `git-ns/bridge/event`s with the complete drift
-//!   ([`events`]).
+//!   (`events`).
 //! - **Checks.** Where no required workflow is available on GitHub, the
 //!   bridge runs verify-trust itself on each pull request and posts the
 //!   check as the App, which the ruleset pins ([`checks`]).

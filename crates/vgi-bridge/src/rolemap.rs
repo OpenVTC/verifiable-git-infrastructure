@@ -28,7 +28,7 @@
 //! The VTC takes the report with the latest `issuedAt` and ignores an
 //! earlier one arriving late (event 0.3, request step 5.2). So every send of
 //! a report — a resend of an unacknowledged one included — is built afresh
-//! from the map the bridge applies at that moment ([`Bridge::send_outbox`]):
+//! from the map the bridge applies at that moment (`Bridge::send_outbox`):
 //! a later `issuedAt` never carries an older map, and the document is always
 //! inside the VTC's freshness window. A map that rounding leaves unordered
 //! (a defective adapter) is logged and not reported.

@@ -437,7 +437,7 @@ pub struct GitHubForgeConfig {
     pub app_owner_is_user: bool,
     /// The `web-flow` public key, armored — the exempt keyring for commits
     /// GitHub signs (web-UI merges, merge queues)
-    /// (https://github.com/web-flow.gpg). Optional: the bridge-posted check
+    /// (<https://github.com/web-flow.gpg>). Optional: the bridge-posted check
     /// needs it only to pass such commits, and the in-repo workflow and
     /// required-workflow plans refuse to plan without it. `None`: platform
     /// signed commits fail the check.

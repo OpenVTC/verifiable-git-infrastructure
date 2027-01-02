@@ -151,7 +151,7 @@ async fn connect_with_retry(creds: &VtaCredentials) -> Result<ConnectedVta> {
     .await
 }
 
-/// [`connect_with_retry`] for a caller that has not stored credentials yet:
+/// `connect_with_retry` for a caller that has not stored credentials yet:
 /// `init`, right after it provisioned the admin DID. The same transport
 /// choice and the same retry, so setup and signing cannot reach the VTA
 /// differently — setup used to hardcode a REST handshake, which a VTA that

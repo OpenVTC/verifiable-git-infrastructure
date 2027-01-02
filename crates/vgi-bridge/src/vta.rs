@@ -320,7 +320,7 @@ impl Session {
     }
 
     /// Whether a reconnect may start now: the first at once, then each after
-    /// a wait that doubles from [`REDIAL_MIN`] to [`REDIAL_MAX`] until replies
+    /// a wait that doubles from `REDIAL_MIN` to `REDIAL_MAX` until replies
     /// come back ([`Session::replies_arriving`] resets it). Always `false`
     /// for a session that cannot reconnect.
     pub fn reconnect_due(&self) -> bool {
