@@ -98,8 +98,6 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 url = { workspace = true, features = ["serde"] }
 zeroize = { workspace = true }
-# VTA mode reads the keys the bridge's DID document lists.
-multibase = { workspace = true }
 anyhow = { workspace = true }
 futures-util = { workspace = true }
 
@@ -128,6 +126,7 @@ tikv-jemallocator = { workspace = true, optional = true }
 trust-tasks-build = { workspace = true }
 
 [dev-dependencies]
+multibase = { workspace = true }
 wiremock = { workspace = true }
 # Signs the web-flow (PGP) fixture commits for the Dependabot re-sign tests.
 pgp = { workspace = true }
@@ -136,7 +135,6 @@ tower = { workspace = true }
 # The bridge's DIDComm registry query against an in-process mediator
 # (tests/registry_didcomm.rs), including a forged-envelope regression test.
 affinidi-messaging-test-mediator = { workspace = true }
-test-mediator-messaging-sdk = { workspace = true }
 sha2 = { workspace = true }
 uuid = { workspace = true }
 # A scripted VTA behind the SDK's loopback transport, for the VTA-mode tests.

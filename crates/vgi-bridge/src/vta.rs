@@ -898,7 +898,7 @@ pub(crate) fn listed_keys(did: &str, doc: &Value) -> Result<Listed> {
     let key_of = |vm: &Value| -> Option<(String, Vec<u8>)> {
         let id = abs(vm.get("id")?.as_str()?);
         let mb = vm.get("publicKeyMultibase")?.as_str()?;
-        let (_, raw) = multibase::decode(mb).ok()?;
+        let raw = vgi_core::decode_multikey(mb)?;
         // Multicodec-prefixed (ed25519-pub 0xed01, x25519-pub 0xec01) or bare.
         let bytes = match raw.as_slice() {
             [0xed, 0x01, rest @ ..] | [0xec, 0x01, rest @ ..] if rest.len() == 32 => rest.to_vec(),
@@ -2710,6 +2710,26 @@ version = "v0.5.0"
             "{:?}",
             listed.signing.keys().collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn a_listed_key_over_the_length_limit_is_skipped_and_the_others_count() {
+        let key = |id: &str, encoded: String| json!({ "id": id, "type": "Multikey", "publicKeyMultibase": encoded });
+        // Hex text of a bare 32-byte key, and one just over the limit.
+        let good = format!("f{}", "07".repeat(32));
+        let long = format!("f{}", "0".repeat(vgi_core::MAX_MULTIKEY_CHARS));
+        let doc = json!({
+            "id": LOG,
+            "verificationMethod": [key("#key-1", long.clone()), key("#key-2", good)],
+            "assertionMethod": ["#key-1", "#key-2"],
+            "keyAgreement": [key("#key-3", long)],
+        });
+        let listed = listed_keys(LOG, &doc).unwrap();
+        assert_eq!(
+            listed.signing.into_iter().collect::<Vec<_>>(),
+            vec![(format!("{LOG}#key-2"), vec![7; 32])]
+        );
+        assert!(listed.agreement.is_empty());
     }
 
     #[test]

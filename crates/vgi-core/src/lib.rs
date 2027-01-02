@@ -28,8 +28,8 @@ pub use commit::{
     same_signer, signer_did, signer_identity, split_signed_commit,
 };
 pub use did::{
-    ED25519_MULTICODEC_PREFIX, P256_MULTICODEC_PREFIX, PublishedKey, ed25519_signing_keys_from_doc,
-    signing_keys_from_doc,
+    ED25519_MULTICODEC_PREFIX, MAX_MULTIKEY_CHARS, P256_MULTICODEC_PREFIX, PublishedKey,
+    decode_multikey, ed25519_signing_keys_from_doc, signing_keys_from_doc,
 };
 pub use resource::{
     ResourceError, ResourceErrorKind, normalize_resource, normalize_resource_with_depth,

@@ -87,8 +87,8 @@ fn serve(
     delivered: mpsc::UnboundedSender<Delivered>,
 ) -> tokio::task::JoinHandle<()> {
     // The frames come from the test mediator's ATM, so their types are its SDK's.
-    use test_mediator_messaging_sdk::protocols::message_pickup::InboundFrame;
-    use test_mediator_messaging_sdk::protocols::tsp::InboundTsp;
+    use affinidi_tdk::messaging::protocols::message_pickup::InboundFrame;
+    use affinidi_tdk::messaging::protocols::tsp::InboundTsp;
     tokio::spawn(async move {
         let tsp = env.atm.tsp();
         loop {
