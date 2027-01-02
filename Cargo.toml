@@ -451,7 +451,7 @@ affinidi-tdk = "0.61"
 # messaging-didcomm ^0.16, past both floors, so the DIDComm crate is no
 # longer named (verify-trust and the bridge never call it) and verify-trust no
 # longer names the SDK. The bridge still names the SDK because it uses it.
-affinidi-messaging-sdk = "0.59"
+affinidi-messaging-sdk = "0.60"
 # Named directly for one reason: the **floor**. The verifier resolves DIDs a
 # pull-request author chose — the `Signed-by-DID` trailer and the committer
 # header are attacker-supplied on a fork PR — so which hosts resolution may

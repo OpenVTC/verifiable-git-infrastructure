@@ -353,6 +353,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "affinidi-messaging-delivery"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eeabbd9ab13d0fb12c79551b149fc70aff5527f50478c130f10f8e958eae0e0c"
+dependencies = [
+ "affinidi-did-common",
+ "affinidi-messaging-core",
+ "async-trait",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "affinidi-messaging-didcomm"
 version = "0.17.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -515,7 +533,7 @@ dependencies = [
  "affinidi-did-resolver-cache-sdk",
  "affinidi-encoding",
  "affinidi-messaging-core",
- "affinidi-messaging-delivery",
+ "affinidi-messaging-delivery 0.3.5",
  "affinidi-messaging-didcomm",
  "affinidi-messaging-mediator-types",
  "affinidi-secrets-resolver",
@@ -557,7 +575,7 @@ dependencies = [
  "affinidi-did-resolver-cache-sdk",
  "affinidi-encoding",
  "affinidi-messaging-core",
- "affinidi-messaging-delivery",
+ "affinidi-messaging-delivery 0.3.5",
  "affinidi-messaging-didcomm",
  "affinidi-messaging-mediator-types",
  "affinidi-secrets-resolver",
@@ -570,6 +588,48 @@ dependencies = [
  "base64 0.23.1",
  "futures-util",
  "hyper",
+ "rand 0.10.5",
+ "reqwest",
+ "rustls",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "sha256",
+ "thiserror",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
+ "tracing",
+ "trust-tasks-build 0.5.0",
+ "trust-tasks-proof",
+ "trust-tasks-rs 0.48.2",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "affinidi-messaging-sdk"
+version = "0.60.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6bdd8800e39bd3ac34cde6f190229a772fd91e5badf6ae9a8b7b39980e467ce"
+dependencies = [
+ "affinidi-crypto",
+ "affinidi-did-authentication",
+ "affinidi-did-common",
+ "affinidi-did-resolver-cache-sdk",
+ "affinidi-encoding",
+ "affinidi-messaging-core",
+ "affinidi-messaging-delivery 0.4.1",
+ "affinidi-messaging-didcomm",
+ "affinidi-messaging-mediator-types",
+ "affinidi-secrets-resolver",
+ "affinidi-task-utils",
+ "affinidi-tdk-common",
+ "affinidi-time",
+ "affinidi-tsp",
+ "ahash",
+ "async-trait",
+ "base64 0.23.1",
+ "futures-util",
  "rand 0.10.5",
  "reqwest",
  "rustls",
@@ -6884,9 +6944,9 @@ version = "0.47.3"
 dependencies = [
  "affinidi-data-integrity",
  "affinidi-messaging-core",
- "affinidi-messaging-delivery",
+ "affinidi-messaging-delivery 0.3.5",
  "affinidi-messaging-sdk 0.58.1",
- "affinidi-messaging-sdk 0.59.4",
+ "affinidi-messaging-sdk 0.60.2",
  "affinidi-messaging-test-mediator",
  "affinidi-tdk 0.61.0",
  "affinidi-time",
@@ -7036,7 +7096,7 @@ dependencies = [
  "affinidi-did-resolver-cache-sdk",
  "affinidi-did-resolver-traits",
  "affinidi-messaging-core",
- "affinidi-messaging-delivery",
+ "affinidi-messaging-delivery 0.3.5",
  "affinidi-messaging-didcomm",
  "affinidi-messaging-sdk 0.59.4",
  "affinidi-openid4vci",
