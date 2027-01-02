@@ -10,8 +10,8 @@
 //!   repositories set up with it still require it. And GitHub lists org
 //!   rulesets on plans where it refuses the workflows rule.
 //! - Turned off, the next set-up of a repository would require the bridge's
-//!   check beside the org ruleset, which the bridge can then neither read nor
-//!   change.
+//!   check (where the bridge posts checks) beside the org ruleset, which the
+//!   bridge can then neither read nor change.
 //!
 //! So it changes with a bind, or when GitHub refuses the rule itself.
 
@@ -47,7 +47,7 @@ fn some_of(below: i64) -> i64 {
 impl Bridge {
     /// Ask GitHub for the org rulesets of each bound organisation that is due
     /// at `now` (Unix seconds), about once a day each, and log a changed
-    /// answer. Called with every maintenance tick; an organisation never
+    /// answer. Called every hour, in a task of its own; an organisation never
     /// asked about gets its first turn within a day. Returns what came of
     /// each question.
     pub async fn ask_for_org_rulesets(&self, now: i64) -> Vec<(String, RulesetsAnswer)> {
@@ -89,6 +89,8 @@ impl Bridge {
                     RulesetsAnswer::Failed
                 }
                 (Ok(false), Some(true)) => {
+                    // Repeated every day on purpose: repositories may be
+                    // without their check until somebody acts.
                     tracing::warn!(
                         namespace = %id,
                         owner = %ns.resource,

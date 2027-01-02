@@ -6,12 +6,18 @@ mod common;
 
 use common::*;
 use serde_json::{Value, json};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+use tokio::time::timeout;
 use vgi_bridge::rulesets::RulesetsAnswer::{self, Failed, Listed, NotOnPlan, Unchanged};
-use vgi_bridge::store::{NamespaceRecord, NamespaceState, RulesetsQuestion, Table};
+use vgi_bridge::store::{NamespaceRecord, NamespaceState, OutboxEntry, RulesetsQuestion, Table};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const HOUR: i64 = 3_600;
+/// Far less than GitHub takes in the slow case.
+const SOON: Duration = Duration::from_secs(20);
 const START: i64 = 1_790_000_000;
 
 fn plan_refusal() -> Value {
@@ -186,4 +192,63 @@ async fn only_bound_organisations_of_the_app_are_asked_about() {
     change(&w, |n| n.rulesets_question = due);
     assert_eq!(ask(&w, START).await, None, "a personal account");
     assert_eq!(questions(&w.server).await, 0);
+}
+
+/// GitHub takes a minute over its answer: meanwhile what the VTC has not
+/// acknowledged is sent again, and a shutdown waits for nothing.
+#[tokio::test]
+async fn a_slow_answer_holds_up_neither_resends_nor_a_shutdown() {
+    let mut w = world(Options::default()).await;
+    mount_any_token(&w.server).await;
+    Mock::given(method("GET"))
+        .and(path("/orgs/acme/rulesets"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!([]))
+                .set_delay(Duration::from_secs(60)),
+        )
+        .mount(&w.server)
+        .await;
+    change(&w, |n| {
+        n.rulesets_question = Some(RulesetsQuestion {
+            next_at: 0,
+            last: None,
+        });
+    });
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    let background = tokio::spawn(Arc::clone(&w.bridge).background(stopped));
+    timeout(SOON, async {
+        while questions(&w.server).await == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("GitHub is asked");
+
+    // The link drops and comes back. The first send after it is this test's;
+    // it tells the background loop, which sends everything once more.
+    let result = OutboxEntry::result(json!({ "jobId": "waiting" }));
+    let outbox = w.bridge.store();
+    outbox
+        .put(Table::Outbox, "result:waiting", &result)
+        .unwrap();
+    for down in [true, false] {
+        w.link_down.store(down, Ordering::Release);
+        w.bridge.resend_unacknowledged(true).await;
+    }
+    timeout(SOON, async {
+        let mut sent = 0;
+        while sent < 2 {
+            let (_, doc) = w.inbox.recv().await.expect("the link is open");
+            sent += usize::from(doc["payload"]["jobId"] == "waiting");
+        }
+    })
+    .await
+    .expect("the loop sends again while GitHub has not answered");
+
+    stop.send(true).unwrap();
+    timeout(SOON, background)
+        .await
+        .expect("a shutdown does not wait for GitHub")
+        .unwrap();
 }

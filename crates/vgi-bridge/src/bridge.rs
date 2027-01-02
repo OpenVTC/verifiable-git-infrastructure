@@ -1291,6 +1291,8 @@ impl Bridge {
                 }
             });
         }
+        #[cfg(feature = "forge-github")]
+        let questions = tokio::spawn(Arc::clone(&self).ask_hourly(shutdown.clone()));
         loop {
             tokio::select! {
                 _ = resend_tick.tick() => self.resend_unacknowledged(false).await,
@@ -1298,8 +1300,29 @@ impl Bridge {
                 _ = sweep_tick.tick() => crate::jobs::sweep_without_webhooks(&self).await,
                 _ = maint_tick.tick() => self.maintenance().await,
                 _ = self.link_recovered.notified() => self.link_up().await,
-                _ = shutdown.changed() => return,
+                _ = shutdown.changed() => break,
             }
+        }
+        #[cfg(feature = "forge-github")]
+        let _ = questions.await;
+    }
+
+    /// Hourly until `shutdown`: ask GitHub for the org rulesets where that is
+    /// due ([`Bridge::ask_for_org_rulesets`]). In a task of its own, so that
+    /// nothing else waits for GitHub's answers, and a shutdown does not wait
+    /// for them either.
+    #[cfg(feature = "forge-github")]
+    async fn ask_hourly(self: Arc<Self>, mut shutdown: tokio::sync::watch::Receiver<bool>) {
+        let hourly = async {
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
+            loop {
+                tick.tick().await;
+                self.ask_for_org_rulesets(now()).await;
+            }
+        };
+        tokio::select! {
+            () = hourly => {}
+            _ = shutdown.changed() => {}
         }
     }
 
@@ -1307,8 +1330,7 @@ impl Bridge {
     /// VTC acknowledged long ago (kept 30 days, so a late repeat is still
     /// answered from the ledger), rotate Forgejo bot tokens that are due, and
     /// remove orphaned namespaces past their retention
-    /// ([`Bridge::sweep_orphaned`]). Asks GitHub for the org rulesets where
-    /// that is due ([`Bridge::ask_for_org_rulesets`]).
+    /// ([`Bridge::sweep_orphaned`]).
     pub async fn maintenance(&self) {
         let now = now();
         if let Ok(ds) = self.store.list::<i64>(Table::Deliveries) {
@@ -1335,8 +1357,6 @@ impl Bridge {
         }
         #[cfg(feature = "forge-github")]
         crate::resign::prune(self);
-        #[cfg(feature = "forge-github")]
-        self.ask_for_org_rulesets(now).await;
         #[cfg(feature = "forge-forgejo")]
         crate::flows::rotate_forgejo_tokens(self).await;
         // Orphaned namespaces past their retention; never one for being
