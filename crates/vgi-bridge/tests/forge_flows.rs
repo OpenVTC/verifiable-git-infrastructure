@@ -7,12 +7,15 @@ use std::collections::BTreeSet;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use common::*;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use vgi_bridge::store::{
     JobRecord, JobState, NamespaceRecord, NamespaceState, PendingFlow, PinRecord, RepoRecord, Table,
 };
+use vgi_forge::{RepoSpec, StepAction};
 use vgi_forge_github::Secret;
 use vgi_forge_github::webhook::sign_body;
 use wiremock::matchers::{body_partial_json, method, path};
@@ -242,6 +245,132 @@ async fn create_repo_creates_bootstraps_projects_and_reports_each_step() {
         .unwrap()
         .unwrap();
     assert_eq!(rec.required_check.as_deref(), Some("Verify commit trust"));
+}
+
+/// An organisation whose plan lists rulesets but refuses the workflows rule:
+/// the bootstrap falls back, and the bridge remembers it, so that neither the
+/// next plan nor a restart asks for the rule again.
+#[tokio::test]
+async fn a_refused_required_workflow_is_remembered() {
+    let mut w = world(Options {
+        required_workflow: true,
+        ..Options::default()
+    })
+    .await;
+    let s = &w.server;
+    mount_any_token(s).await;
+    let gadgets = repo("gadgets");
+    let workflow = {
+        let adapters = w.bridge.adapters();
+        adapters
+            .get_github("github.com", "acme")
+            .unwrap()
+            .forge()
+            .bootstrap_plan(
+                &RepoSpec::new(gadgets.clone()),
+                &adapters.vgi_for(&gadgets).unwrap(),
+            )
+            .unwrap()
+            .into_iter()
+            .find_map(|step| match step.action {
+                StepAction::RequireNamespaceWorkflow { contents, .. } => Some(contents),
+                _ => None,
+            })
+            .expect("planned with a required workflow")
+    };
+    let sha = "2".repeat(40);
+    let plain_ruleset = json!({
+        "id": 5, "name": "VGI commit trust", "target": "branch", "enforcement": "active",
+        "bypass_actors": [], "current_user_can_bypass": "never",
+        "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+        "rules": [
+            { "type": "deletion" }, { "type": "non_fast_forward" },
+            { "type": "pull_request", "parameters": {
+                "required_approving_review_count": 0, "dismiss_stale_reviews_on_push": false,
+                "require_code_owner_review": false, "require_last_push_approval": false,
+                "required_review_thread_resolution": false } },
+        ],
+    });
+    for (p, reply) in [
+        (
+            "/repos/acme/.vgi",
+            json!({ "id": 5, "full_name": "acme/.vgi", "private": false, "visibility": "public",
+                    "archived": false, "default_branch": "main" }),
+        ),
+        (
+            "/repos/acme/.vgi/rulesets",
+            json!([{ "id": 5, "name": "VGI commit trust" }]),
+        ),
+        ("/repos/acme/.vgi/rulesets/5", plain_ruleset),
+        ("/repos/acme/.vgi/commits/main", json!({ "sha": sha })),
+        (
+            "/repos/acme/.vgi/contents/.github/workflows/verify-trust.yml",
+            json!({ "type": "file", "sha": "blob", "encoding": "base64",
+                    "content": STANDARD.encode(workflow) }),
+        ),
+        ("/orgs/acme/rulesets", json!([])),
+        (
+            "/repos/acme/gadgets",
+            json!({ "id": 9001, "full_name": "acme/gadgets", "private": false,
+                    "visibility": "public", "archived": false, "default_branch": "main" }),
+        ),
+        ("/repos/acme/gadgets/rulesets", json!([])),
+        ("/repos/acme/gadgets/collaborators", json!([])),
+        ("/repos/acme/gadgets/invitations", json!([])),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(p))
+            .respond_with(ResponseTemplate::new(200).set_body_json(reply))
+            .mount(s)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/gadgets"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({ "message": "Not Found" })))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(s)
+        .await;
+    for (p, id) in [
+        ("/orgs/acme/repos", 9001),
+        ("/repos/acme/gadgets/rulesets", 3),
+    ] {
+        Mock::given(method("POST"))
+            .and(path(p))
+            .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+                "id": id, "full_name": "acme/gadgets", "private": false, "visibility": "public",
+                "archived": false, "default_branch": "main",
+            })))
+            .expect(1)
+            .mount(s)
+            .await;
+    }
+    Mock::given(method("POST"))
+        .and(path("/orgs/acme/rulesets"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+            "message": "Upgrade to GitHub Enterprise to enable this feature.",
+        })))
+        .expect(1)
+        .mount(s)
+        .await;
+
+    w.send_job(json!({
+        "jobId": "job_c", "namespace": NS, "kind": "createRepo", "repo": "github.com/acme/gadgets",
+        "spec": { "visibility": "public" }, "desiredRoles": [],
+    }))
+    .await;
+    let p = w.next_of(RESULT).await["payload"].clone();
+    assert_eq!(p["outcome"], "succeeded", "{p}");
+    let ext = &p["ext"]["org.openvtc.git-ns"];
+    assert_eq!(ext["repo"]["guard"], "bridgePostedCheck", "{p}");
+    assert_eq!(ext["namespace"]["orgRulesets"], false, "{p}");
+    let ns: NamespaceRecord = w
+        .bridge
+        .store()
+        .get(Table::Namespaces, NS)
+        .unwrap()
+        .unwrap();
+    assert_eq!(ns.required_workflow, Some(false));
 }
 
 // ── bind and link ────────────────────────────────────────────────────────

@@ -713,24 +713,25 @@ fn persist_adapter_state(bridge: &Bridge, ctx: &Ctx) {
 }
 
 /// A capability the adapter found changed mid-plan: persist it, tell the
-/// adapter, and have the caller plan again.
+/// adapter, and have the caller plan again. `capability` is the name the
+/// field has in JSON.
 fn capability_changed(bridge: &Bridge, ctx: &Ctx, capability: &str, available: bool) {
+    if capability != "requiredWorkflow" {
+        tracing::warn!(%capability, available, "a changed capability the bridge does not record");
+        return;
+    }
     let _ = bridge
         .store
         .update::<NamespaceRecord, _>(Table::Namespaces, &ctx.ns.id, |ns| {
             let mut ns = ns.expect("bound namespace");
-            if capability == "required_workflow" {
-                ns.required_workflow = Some(available);
-                if let Some(c) = ns.capabilities.as_mut() {
-                    c.required_workflow = available;
-                }
+            ns.required_workflow = Some(available);
+            if let Some(c) = ns.capabilities.as_mut() {
+                c.required_workflow = available;
             }
             Ok((Some(ns), ()))
         });
     #[cfg(feature = "forge-github")]
-    if capability == "required_workflow"
-        && let Some(g) = ctx.adapter.github()
-    {
+    if let Some(g) = ctx.adapter.github() {
         g.set_required_workflow(&ctx.ns.resource, available);
     }
 }
