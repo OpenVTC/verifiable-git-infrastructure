@@ -22,7 +22,10 @@
 //! 5. `issuedAt` is present and fresh (a stale job replayed after later ones
 //!    would push the forge back to an old state);
 //! 6. the Data Integrity proof verifies, over the document exactly as it
-//!    arrived, under a verification method the issuer controls;
+//!    arrived, under a verification method the issuer controls. When the
+//!    VTC's DID document cannot be read at the moment, the proof was not
+//!    checked: the document is refused as `unavailable`, which the VTC sends
+//!    again, and not as `proofInvalid`, which is final;
 //! 7. only then is the payload parsed into its generated type.
 
 use std::sync::Arc;
@@ -284,6 +287,9 @@ impl ProofCheck for ReResolving {
     async fn verify_raw(&self, doc: &Value) -> Result<(), VerificationError> {
         match self.inner.verify_raw(doc).await {
             Ok(()) => Ok(()),
+            // No document was held and none could be had: there is nothing to
+            // replace, and the sender is told to try again.
+            Err(first @ VerificationError::VerificationMethodUnavailable(_)) => Err(first),
             Err(first) => {
                 let Some(issuer) = doc.get("issuer").and_then(Value::as_str) else {
                     return Err(first);
@@ -455,11 +461,28 @@ impl DocChecker {
             ));
         }
         if let Err(e) = self.proof.verify_raw(raw).await {
-            tracing::warn!(error = %e, id = %doc.id, "refusing a document whose proof does not verify");
-            let payload: ErrorPayload = RejectReason::ProofInvalid {
-                reason: e.to_string(),
-            }
-            .into();
+            // The error may quote the DID's host: logged escaped and cut.
+            let error: String = e.to_string().chars().take(300).collect();
+            let id: String = doc.id.chars().take(128).collect();
+            // `unavailable`, not the framework's `indeterminate`: a VTC ends a
+            // job on any code but `unavailable` and `internalError`.
+            let payload = if matches!(e, VerificationError::VerificationMethodUnavailable(_)) {
+                tracing::warn!(
+                    ?error,
+                    ?id,
+                    "refusing a document for now: the VTC's DID document could not be read"
+                );
+                ErrorPayload::new(StandardCode::Unavailable).with_message(
+                    "the VTC's DID document could not be read now; send this again later",
+                )
+            } else {
+                tracing::warn!(
+                    ?error,
+                    ?id,
+                    "refusing a document whose proof does not verify"
+                );
+                RejectReason::ProofInvalid { reason: error }.into()
+            };
             return Err(Box::new(Refusal {
                 payload,
                 doc: Some(doc),
@@ -843,8 +866,59 @@ mod tests {
     }
 
     use super::*;
+    use affinidi_tdk::secrets_resolver::secrets::Secret;
     use serde_json::json;
     use trust_tasks_proof::affinidi::Verifier;
+
+    /// A job whose proof could not be checked, because the VTC's DID document
+    /// could not be read, is to be sent again. It is accepted once the document
+    /// can be read, and a wrong proof stays final.
+    #[tokio::test]
+    async fn a_job_is_to_be_sent_again_when_the_vtcs_document_cannot_be_read() {
+        use affinidi_tdk::did_resolver::{MethodName, config::DIDCacheConfigBuilder};
+        use trust_tasks_proof::affinidi::CachedDidResolver;
+
+        let vtc_did = "did:web:vtc.example";
+        let method = format!("{vtc_did}#key-1");
+        let signer = |secret: &Secret| {
+            BridgeIdentity::from_secrets(vtc_did, secret.clone(), vec![secret.clone()]).unwrap()
+        };
+        let secret = Secret::generate_ed25519(Some(&method), None);
+        let (bridge, _) = BridgeIdentity::generate_did_key().unwrap();
+
+        let host = Host(Arc::new(std::sync::Mutex::new(Err("text of the host"))));
+        let mut client = DIDCacheClient::new(DIDCacheConfigBuilder::default().build())
+            .await
+            .unwrap();
+        client.set_resolver(MethodName::Web, Box::new(host.clone()));
+        let client = Arc::new(client);
+        let verifier = Verifier::with_resolver(Arc::new(CachedDidResolver::new(client.clone())));
+        let proof = ReResolving::new(Arc::new(verifier), client);
+        let checker = DocChecker::new(vtc_did, bridge.did(), 300, Arc::new(proof));
+
+        let payload = json!({"jobId": "j1", "namespace": "ns", "kind": "inspect"});
+        let raw = job_doc(&signer(&secret), bridge.did(), payload.clone()).await;
+        let refused = checker.check(&raw, None).await.unwrap_err().payload;
+        assert_eq!(refused.code.to_string(), "unavailable");
+        let wire = serde_json::to_value(&refused).unwrap();
+        assert_eq!(wire["retryable"], true, "{wire}");
+        assert!(!wire.to_string().contains("text of the host"), "{wire}");
+
+        *host.0.lock().unwrap() = Ok(json!({
+            "id": vtc_did,
+            "verificationMethod": [{
+                "id": method, "type": "Multikey", "controller": vtc_did,
+                "publicKeyMultibase": secret.get_public_keymultibase().unwrap(),
+            }],
+            "authentication": [method],
+        }));
+        checker.check(&raw, None).await.expect("the same job");
+
+        let other = Secret::generate_ed25519(Some(&method), None);
+        let forged = job_doc(&signer(&other), bridge.did(), payload).await;
+        let refused = checker.check(&forged, None).await.unwrap_err().payload;
+        assert_eq!(refused.code.to_string(), "proofInvalid");
+    }
 
     fn checker(vtc: &BridgeIdentity, bridge: &str) -> DocChecker {
         DocChecker::new(vtc.did(), bridge, 300, Arc::new(Verifier::for_did_key()))

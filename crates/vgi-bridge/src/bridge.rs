@@ -481,9 +481,12 @@ impl Bridge {
         {
             Ok(v) => v,
             Err(refusal) => {
+                // The reason may quote the document: logged escaped and cut.
+                let reason = refusal.payload.message.as_deref().unwrap_or("");
+                let reason: String = reason.chars().take(300).collect();
                 tracing::warn!(
                     code = %refusal.payload.code,
-                    message = refusal.payload.message.as_deref().unwrap_or(""),
+                    ?reason,
                     "refused an inbound document"
                 );
                 // Answer only a document that claims to be from our VTC:
