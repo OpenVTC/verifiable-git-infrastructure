@@ -59,6 +59,8 @@ pub mod registry_channel;
 #[cfg(feature = "forge-github")]
 pub mod resign;
 pub mod rolemap;
+#[cfg(feature = "forge-github")]
+pub mod rulesets;
 pub mod seal;
 pub mod setup;
 pub mod status;

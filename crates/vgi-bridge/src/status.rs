@@ -148,8 +148,10 @@ pub(crate) fn namespace_report(bridge: &Bridge, ns: &NamespaceRecord) -> Map<Str
         if let Some(p) = pending {
             out.insert("permissionUpgradePending".into(), json!(p));
         }
-        // Org rulesets (and so a required workflow) on the owner's plan, as
-        // last found; `None` until probed.
+        // Whether the owner can have a required workflow, as last found;
+        // `None` until probed. Despite its name not whether it has org
+        // rulesets: an owner that has them, but to whom GitHub refused the
+        // workflows rule, is `false` here.
         if let Some(available) = ns.required_workflow {
             out.insert("orgRulesets".into(), json!(available));
         }

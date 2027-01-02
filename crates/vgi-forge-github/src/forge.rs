@@ -401,6 +401,34 @@ impl GitHubForge {
         Ok(available)
     }
 
+    /// Ask GitHub again whether organisation `ns` has org rulesets, and
+    /// record nothing: a changed answer changes who posts the required
+    /// check, which is not for a question to decide.
+    ///
+    /// `Ok(false)` only when GitHub names the organisation's plan as the
+    /// reason. Any other refusal (a permission not granted, a suspended or
+    /// removed installation) is returned as an error: it says nothing about
+    /// the plan. As with [`GitHubForge::detect_required_workflow`], `true`
+    /// does not promise the workflows rule.
+    pub async fn ask_org_rulesets(&self, ns: &Resource) -> Result<bool> {
+        let namespace = self.namespace(ns)?;
+        let token = self
+            .installation_token(&namespace, None, PERMS_ORG_RULESETS)
+            .await?;
+        let url = self
+            .api
+            .url(&["orgs", namespace.resource.owner(), "rulesets"]);
+        let answer = self
+            .api
+            .send_or_refusal(Method::GET, url, Auth::Bearer(&token), None, "org rulesets")
+            .await?;
+        match answer {
+            Ok(_) => Ok(true),
+            Err(refusal) if guard::workflows_rule_unsupported(&refusal) => Ok(false),
+            Err(refusal) => Err(refusal.error),
+        }
+    }
+
     async fn probe_org_rulesets(&self, ns: &Namespace) -> Result<bool> {
         if ns.kind != NamespaceKind::Organization || ns.installation_id.is_none() {
             return Ok(false);

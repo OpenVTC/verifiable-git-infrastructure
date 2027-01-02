@@ -102,6 +102,8 @@ Enterprise Server, acting as **one community's own GitHub App**.
   documentation link says so), the step returns
   `ForgeError::CapabilityChanged` for the bridge to persist and re-plan;
   any other refusal is returned as it is and changes nothing.
+  `ask_org_rulesets` asks the same later and records nothing; it is `false`
+  only when GitHub names the plan as the reason.
 - **Drift** is reported by `inspect` as critical
   (`ProtectionGap::CheckSourceUnprotected`) and put back by the bootstrap:
   - required workflow: the org ruleset missing, not `active`, with bypass

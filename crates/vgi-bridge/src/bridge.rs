@@ -1294,6 +1294,8 @@ impl Bridge {
                 }
             });
         }
+        #[cfg(feature = "forge-github")]
+        let questions = tokio::spawn(Arc::clone(&self).ask_hourly(shutdown.clone()));
         loop {
             tokio::select! {
                 _ = resend_tick.tick() => self.resend_unacknowledged(false).await,
@@ -1301,9 +1303,25 @@ impl Bridge {
                 _ = sweep_tick.tick() => crate::jobs::sweep_without_webhooks(&self).await,
                 _ = maint_tick.tick() => self.maintenance().await,
                 _ = self.link_recovered.notified() => self.link_up().await,
-                _ = shutdown.changed() => return,
+                _ = shutdown.changed() => break,
             }
         }
+        #[cfg(feature = "forge-github")]
+        let _ = questions.await;
+    }
+
+    /// Hourly until `shutdown`: ask GitHub for the org rulesets where that is
+    /// due ([`Bridge::ask_for_org_rulesets`]). In a task of its own, so that
+    /// nothing else waits for GitHub's answers, and a shutdown does not wait
+    /// for them either. A panic in it is logged, and the next hour comes all
+    /// the same.
+    #[cfg(feature = "forge-github")]
+    async fn ask_hourly(self: Arc<Self>, shutdown: tokio::sync::watch::Receiver<bool>) {
+        let hour = std::time::Duration::from_secs(3600);
+        crate::rulesets::repeat(hour, shutdown, || async {
+            self.ask_for_org_rulesets(now()).await;
+        })
+        .await;
     }
 
     /// Hourly: prune old delivery ids and finished jobs whose results the
